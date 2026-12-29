@@ -280,10 +280,7 @@ void main() {
     await bootApp(t);
     await tapText(t, 'The Amber Room');
     await tapText(t, 'MORE');
-    await t.scrollUntilVisible(find.text('Switch venue'), 200);
-    await t.drag(find.byType(Scrollable).last, const Offset(0, -200)); // clear of the tab bar
-    await t.pumpAndSettle();
-    await tapText(t, 'Switch venue');
+    await tapInView(t, 'Switch venue'); // centred, clear of the top bar and the tab bar
     expect(find.text('Your venues'), findsWidgets);
   });
 }

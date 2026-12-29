@@ -54,6 +54,10 @@ dependencies:
   # The shared pure logic (a 1:1 port of src/lib), also used by the venue app.
   brewdiary_core:
     path: ../packages/brewdiary_core
+  # brewdiary's look — tokens, type, icons, motion, the page and the shared widgets.
+  # ONE copy for both apps (packages/brewdiary_ui), so they can't drift apart.
+  brewdiary_ui:
+    path: ../packages/brewdiary_ui
   pdf: ^3.13.1
   local_auth: ^3.0.2
   qr_flutter: ^4.1.0

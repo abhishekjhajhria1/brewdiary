@@ -168,7 +168,7 @@ void main() {
     expect([alpha(0), alpha(1), alpha(2)], [1.0, 1.0, 1.0]);
   });
 
-  testWidgets('tabs fade through without losing a page\'s state', (t) async {
+  testWidgets('tabs switch instantly without losing a page\'s state', (t) async {
     final field = TextEditingController(text: 'half a thought');
     Widget at(int i) => _host(SizedBox(
           width: 300,
@@ -182,9 +182,9 @@ void main() {
     await t.tap(find.text('count 0'));
     await t.pump();
     await t.pumpWidget(at(0));
-    await t.pump(const Duration(milliseconds: 50));
-    expect(t.widget<FadeTransition>(find.ancestor(of: find.byType(TextField), matching: find.byType(FadeTransition)).first).opacity.value, lessThan(1));
-    await t.pumpAndSettle();
+    // Native tab bars switch on the frame of the tap: the page is there at once, fully.
+    expect(find.byType(TextField).hitTestable(), findsOneWidget);
+    expect(find.descendant(of: find.byType(FadeThroughStack), matching: find.byType(FadeTransition)), findsNothing, reason: 'no fade to wait through');
     await t.pumpWidget(at(1));
     await t.pumpAndSettle();
     expect(find.text('count 1'), findsOneWidget, reason: 'the counter kept its state across the switch');

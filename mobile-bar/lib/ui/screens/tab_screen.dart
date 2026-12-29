@@ -419,28 +419,3 @@ class _SettleState extends State<_Settle> {
   }
 }
 
-/// India's menu mark: a square with a dot, green for veg, brown for non-veg — plus a word
-/// for screen readers.
-class DietMark extends StatelessWidget {
-  final String diet;
-  const DietMark(this.diet, {super.key});
-  @override
-  Widget build(BuildContext context) {
-    final bd = context.bd;
-    final color = switch (diet) {
-      'veg' || 'vegan' => bd.tone(Tone.good),
-      'egg' => bd.tone(Tone.wait),
-      _ => bd.tone(Tone.late),
-    };
-    return Semantics(
-      label: switch (diet) { 'veg' => 'vegetarian', 'vegan' => 'vegan', 'egg' => 'contains egg', _ => 'non-vegetarian' },
-      child: Container(
-        width: 14,
-        height: 14,
-        decoration: BoxDecoration(border: Border.all(color: color, width: 1.4), borderRadius: BorderRadius.circular(2)),
-        alignment: Alignment.center,
-        child: Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: diet == 'non_veg' ? BoxShape.rectangle : BoxShape.circle)),
-      ),
-    );
-  }
-}

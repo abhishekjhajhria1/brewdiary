@@ -96,6 +96,13 @@ packages:
       relative: true
     source: path
     version: "1.0.0"
+  brewdiary_ui:
+    dependency: "direct main"
+    description:
+      path: "../packages/brewdiary_ui"
+      relative: true
+    source: path
+    version: "1.0.0"
   characters:
     dependency: transitive
     description:

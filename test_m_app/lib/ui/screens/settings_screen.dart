@@ -360,7 +360,7 @@ class _AppearanceGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([ThemeStore.instance, HapticsStore.instance]),
+      listenable: Listenable.merge([ThemeStore.instance, HapticsStore.instance, GlassStore.instance]),
       builder: (context, _) => Group(
         footer: 'System follows your phone’s light or dark setting.',
         children: [
@@ -384,6 +384,11 @@ class _AppearanceGroup extends StatelessWidget {
                 if (v) Haptics.tap(); // turning them on answers, so you feel what you chose
               },
             ),
+          ),
+          SettingRow(
+            title: 'Lighter glass',
+            hint: 'Turns the frosted blur off. Smoother on older phones; everything stays readable.',
+            trailing: BdToggle(on: GlassStore.instance.lighter, label: 'Lighter glass', onChanged: GlassStore.instance.set),
           ),
         ],
       ),

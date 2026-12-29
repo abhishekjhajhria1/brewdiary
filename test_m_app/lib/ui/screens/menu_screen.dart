@@ -170,27 +170,6 @@ const _allergenWords = {
   'molluscs': 'molluscs',
 };
 
-/// India's menu mark: a square with a dot, green for veg, brown for non-veg.
-class DietMark extends StatelessWidget {
-  final String diet;
-  const DietMark(this.diet, {super.key});
-  @override
-  Widget build(BuildContext context) {
-    final color = switch (diet) { 'veg' || 'vegan' => const Color(0xFF3E8E5E), 'egg' => const Color(0xFFB08A2E), _ => const Color(0xFFA0472F) };
-    return Semantics(
-      label: switch (diet) { 'veg' => 'vegetarian', 'vegan' => 'vegan', 'egg' => 'contains egg', _ => 'non-vegetarian' },
-      child: Container(
-        width: 14,
-        height: 14,
-        margin: const EdgeInsets.only(right: 8, top: 3),
-        decoration: BoxDecoration(border: Border.all(color: color, width: 1.4), borderRadius: BorderRadius.circular(2)),
-        alignment: Alignment.center,
-        child: Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: diet == 'non_veg' ? BoxShape.rectangle : BoxShape.circle)),
-      ),
-    );
-  }
-}
-
 /// The menu itself (public so tests can render one without the cloud).
 class MenuView extends StatefulWidget {
   final Menu menu;
@@ -442,7 +421,7 @@ class MenuViewState extends State<MenuView> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if (it.diet != null) DietMark(it.diet!),
+                  if (it.diet != null) Padding(padding: const EdgeInsets.only(right: 8, top: 3), child: DietMark(it.diet!)),
                   Expanded(
                     child: Text.rich(TextSpan(children: [
                       TextSpan(text: it.name, style: T.row(bd)),
