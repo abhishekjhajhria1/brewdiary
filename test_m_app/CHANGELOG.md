@@ -3,6 +3,19 @@
 What changed in `test_m_app/`, newest first, and the goal behind each change. The plan for what comes
 next is [`IMPROVEMENTS.md`](IMPROVEMENTS.md).
 
+## 29 December 2026 — never lose a drink, open instantly, one look with the venue app
+
+- **The outbox** (`lib/data/outbox.dart`): signed in, every add, edit and removal is kept on the phone
+  and sent in order when there's a signal. A drink logged in a basement bar no longer vanishes; the
+  calendar says "N changes waiting to sync" until it's sent (track review #2).
+- **Opens instantly**: the profile and the diary are kept per account, so the app opens on them and the
+  server fills in what changed; a failed read is never a sign-out (review #1). Signing out forgets both.
+- **Photos**: decoded at the size they're drawn and kept on the phone after the first view (review #13);
+  new ones upload at 1280 px.
+- **Quicker**: tabs switch instantly, sheets open in 280 ms and no longer rebuild the log form on every
+  keyboard frame, the press shows on touch-down, streaks and words are worked out once per change.
+- **One shared look** (`packages/brewdiary_ui`) with the venue app, and "Lighter glass" in Settings.
+
 ## 1 October 2026 (evening) — a passport you use
 
 - **Palate**: a page in the book with your flavour notes as ink bars ("Leans bitter and citrus"),

@@ -52,6 +52,11 @@ Both run in CI (`.github/workflows/ci.yml`) on every push to `main`. `db:local`
 the same two checks there — on every push and PR — so a new migration is proven before the
 maintainer runs it for real. It needs the Postgres server binaries (`initdb`, `pg_ctl`).
 
+**Live service (060).** The venue app hears changes through `venue_signals` (a venue, a topic, a
+time — never data) over Supabase Realtime (`mobile-bar/lib/data/live.dart`) and re-reads through its
+own calls; polling stays as the fallback. A new service table that staff screens watch needs a
+`<table>_signal` trigger in the same migration (db:audit lists the ones it expects).
+
 **Unit tests and the schema checks still can't see the app talking to a server.** `live:local`
 (`scripts/live-local.sh`) can: it runs real Supabase (auth, API, storage, a mailbox for sign-in codes)
 plus the website, and `test_m_app/test/live` walks every guest flow with real accounts. It is what
@@ -72,12 +77,13 @@ alias → `./src/*` (e.g. `@/lib/derive`, `@/components/ui/Chip`).
 | `src/components/` | Feature-grouped UI: `calendar/`, `log/`, `you/`, `together/`, `discover/`, `bartender/`, `share/`, `onboarding/`, `venue/`, `kiosk/`, `profile/`, `ui/`. |
 | `src/lib/` | Framework-free logic — the "brains". See the table below. |
 | `public/` | Static assets: PWA `manifest.webmanifest`, `sw.js`, app icons. |
-| `supabase/` | App-database SQL (`schema.sql` + numbered migrations `002`–`059`). Run with `node scripts/db.mjs <file.sql>` — **the maintainer runs these, not the agent.** Each file is one implicit transaction: it lands whole or not at all. |
+| `supabase/` | App-database SQL (`schema.sql` + numbered migrations `002`–`060`). Run with `node scripts/db.mjs <file.sql>` — **the maintainer runs these, not the agent.** Each file is one implicit transaction: it lands whole or not at all. |
 | `ai-db/` | The **separate** AI database schema (pseudonymous Ninkasi corpus; deny-all RLS). |
 | `scripts/` | Dev/ops tooling: `db.mjs` (migration runner), `gen-icons.mjs`, `verify-venue.mjs` (the only path that approves a venue), `ninkasi/` (dataset export, trend sync, AI-DB verify). |
 | `tests/` | Vitest unit tests for `src/lib` (excluded from `next build`). |
 | `test_m_app/` | The **Flutter mobile user app** (Android + iOS) on the same Supabase backend. Its pure logic lives in `packages/brewdiary_core/` (shared with the venue app), a 1:1 port of `src/lib` with parity tests — change one, change both. See `test_m_app/README.md`; connecting it to the server, Ninkasi, email-code sign-in and the bar side: `docs/12-mobile-server-and-venues.md`. |
 | `packages/brewdiary_core/` | The pure-Dart logic both Flutter apps share (dates, derive, drinks, money, jurisdiction, menus), with the parity tests. `dart test` inside it. |
+| `packages/brewdiary_ui/` | **The one look both Flutter apps share**: liquid-glass tokens, type, icons, motion, the page scaffold, the floating tab bar and the shared widgets (Glass, sheets, Loader with remembered answers, DietMark, status tones, blur settings). Each app's `lib/ui/theme.dart`, `icons.dart`, `widgets/common.dart`, `motion.dart` and `page.dart` are one-line re-exports of it — change the look HERE, never in an app, so the two can't drift. `flutter test` inside it (contrast in both themes, press timing, sheet rebuilds). |
 | `mobile-bar/` | The **venue staff app** (Flutter; iOS + Android, phones + tablets) for bars, clubs, restaurants, cafés, liquor stores, sweet shops, bakeries and other shops — role-based. Same backend. No demo mode: without env it opens a "not connected" page; tests use an in-memory stand-in (`mobile-bar/test/support`). The build list and what's done: `mobile-bar/PLAN.md`. |
 | `docs/` | The beginner-proof handbook (committed — for every developer you hire). |
 | `.claude/skills/taste-engine/` | The design/product spec + anti-slop engine. Loaded as a Claude Code skill; **keep it here** (moving it breaks the skill). |
@@ -115,6 +121,7 @@ alias → `./src/*` (e.g. `@/lib/derive`, `@/components/ui/Chip`).
 | `expenses.ts` | Split (Splitwise-style) balance math. |
 | `wishlist.ts` / `trends.ts` / `training.ts` | To-try list, opt-in taste trends, local Ninkasi training export. |
 | `bartender.ts` | Ninkasi persona + system prompt + context block. No scripted fallback: without a key the routes answer 503 and every client says she's switched off. |
+| `aiProviders.ts` | Which AI providers Ninkasi's routes try, in order (`AI_*`, then `AI_FALLBACK_1_…3_*`): a 429 or an outage on a free tier moves to the next; a malformed request doesn't. Used by `/api/bartender`, `/api/venue-ai`, `/api/host-ai`. |
 | `hostAdvisor.ts` | **Ninkasi for hosts** (`/api/host-ai`): the shift companion for every staff role. The brief is built on the phone from what that role can already see — counts and titles, never a guest — and the briefing rules are twinned in `mobile-bar/lib/logic/host_brief.dart` (same test cases). Signed-in only; never writes the training corpus. |
 | `appLinks.ts` | The `/.well-known` app-link files (rewritten in `next.config.mjs` to `/api/app-links/*`): bwdy.site → the guest app, bar.bwdy.site → the venue app, from server env (fingerprints, Apple team id); 404 until set. How all four windows connect (Supabase, Cloudflare, hosting): `docs/14`. |
 | *(counter, 050)* | Counters' till lives in the venue app (`mobile-bar/lib/logic/counter.dart`) over `supabase/050_shop_counter.sql`: products (never above MRP), a stock ledger (on hand is derived), suppliers, `ring_sale()` (the SERVER prices it), and alcohol that is **deny-by-default** — no `retail_alcohol_rules` row with a source, no bottle sale; a listed dry day stops it; hours, per-sale ml limit and an ID check (a yes, never the ID) apply. A sale has no customer column. `docs/15`. |

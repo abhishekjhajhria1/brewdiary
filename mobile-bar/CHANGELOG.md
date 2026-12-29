@@ -17,6 +17,22 @@ The goals every change is held to:
 
 ---
 
+## 29 December 2026 — live tickets, one look with the guest app, quicker everywhere
+
+**Goal:** an order from a table reaches the bar in about a second, the app opens even with no signal,
+and the two apps look and feel like one product.
+
+- **Live tickets** (`supabase/060_live_service.sql`, `lib/data/live.dart`, PLAN M4.9): a per-venue
+  signal — a venue, a topic, a time, never data — that only that venue's active staff can hear.
+  Screens re-read through their own calls; the 10–20 s clocks drop to once a minute while live.
+- **One shared look** (`packages/brewdiary_ui`): tokens, icons, motion, the page, the widgets and the
+  floating tab bar are one copy with the guest app. Settings gains Dark / Light / System and
+  "Lighter glass" (blur off for older tablets, M0.6).
+- **Quicker**: tabs switch instantly and are built when first opened; sheets open in 280 ms and don't
+  rebuild on every keyboard frame; the press shows on touch-down; the app opens on the last-known
+  venue list; screens reopen on their last answer; the bar screen reads its three things at once and
+  keeps the menu for a minute.
+
 ## 1 October 2026 — guests tonight, the guest's code, the taste on the ticket, next steps
 
 **Goal:** the bartender makes something the guest will like; the till finds a guest without searching

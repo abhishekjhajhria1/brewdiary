@@ -329,9 +329,9 @@ That is the lawful version of the question (M12.6).
 - [x] **M0.3** Config like `test_m_app/lib/config.dart`: `--dart-define-from-file=env.json`, anon key only, `SITE_URL` for server routes, `env.example.json`, `env.json` git-ignored.
 - [x] **M0.4** No demo mode: without env the app opens a "not connected yet" page. The seeded venue lives only in the tests (`test/support/fake_backend.dart`) for screenshots and golden tests. (No offline-only production mode: a venue app without the database isn't useful.)
 - [x] **M0.5** Shared core (D1): `packages/brewdiary_core` — dates, money (`₹1,23,456`; currency from the venue), the jurisdiction mirror, drink canonicalisation, menus — used by both apps, with the parity tests.
-- [~] **M0.6** Theme: reuse the liquid-glass tokens (`test_m_app/lib/ui/theme.dart`), fonts (Hanken Grotesk, Newsreader), Phosphor icons. Add staff tokens: status colours with shapes and labels, a station type scale, and a reduced-blur mode for cheap tablets. *(Done: tokens, fonts, icons, status tones. Left: station type scale, reduced blur.)*
-- [~] **M0.7** Data plumbing like `test_m_app/lib/data/base.dart` (`db`, `Rev`, `rows()`), plus a realtime helper and the outbox (M13.3). *(Done: `Backend` with the Supabase implementation and an in-memory test stand-in, `Rev` signals. Left: realtime, outbox.)*
-- [~] **M0.8** Shell: role-based navigation; phone tabs and tablet station layouts; states for loading, empty, offline, "couldn't reach brewdiary" with retry, and "your role can't do this". *(Done: phone tabs by capability, loading/empty/retry. Left: tablet station layouts, offline state.)*
+- [~] **M0.6** Theme: reuse the liquid-glass tokens (`test_m_app/lib/ui/theme.dart`), fonts (Hanken Grotesk, Newsreader), Phosphor icons. Add staff tokens: status colours with shapes and labels, a station type scale, and a reduced-blur mode for cheap tablets. *(Done: tokens, fonts, icons, status tones; since 29 Dec one shared copy for both apps in `packages/brewdiary_ui`, and "Lighter glass" (reduced blur) in More. Left: station type scale.)*
+- [~] **M0.7** Data plumbing like `test_m_app/lib/data/base.dart` (`db`, `Rev`, `rows()`), plus a realtime helper and the outbox (M13.3). *(Done: `Backend` with the Supabase implementation and an in-memory test stand-in, `Rev` signals; the realtime helper `lib/data/live.dart` (060). Left: the outbox.)*
+- [~] **M0.8** Shell: role-based navigation; phone tabs and tablet station layouts; states for loading, empty, offline, "couldn't reach brewdiary" with retry, and "your role can't do this". *(Done: phone tabs by capability, loading/empty/retry; tabs built when first opened; opens on the last-known venues with no signal; screens reopen on their last answer. Left: tablet station layouts, an offline line.)*
 - [ ] **M0.9** Translation scaffolding (English first); number and date formats from the venue's country.
 - [ ] **M0.10** Crash reporting with no personal data (choose a provider); off in tests.
 - [x] **M0.11** CI: `flutter analyze` + `flutter test` jobs for `mobile-bar` and `test_m_app` (fixes 1.4 #8).
@@ -394,7 +394,7 @@ That is the lawful version of the question (M12.6).
 - [x] **M4.6** Repeat a line only when the guest asks. It is never offered as a prompt. *(There is no repeat prompt anywhere.)*
 - [x] **M4.7** Move lines between seats and tabs, merge tabs, hand a tab to another server. *(058: Split by item moves lines or a seat onto a new check; Bring a tab in; Hand over.)*
 - [ ] **M4.8** Tab flag "no more alcohol tonight" (D10): blocks alcoholic lines on that tab only; ends with the tab.
-- [ ] **M4.9** Realtime: new lines reach the stations within about a second; offline lines queue (M13.3).
+- [~] **M4.9** Realtime: new lines reach the stations within about a second; offline lines queue (M13.3). *(29 Dec, 060: `venue_signals` + `lib/data/live.dart` — lines, tabs, phone orders, table calls, waitlist, door, menu and bookings arrive live; polling once a minute while the line is open. Offline queue next.)*
 - [ ] **M4.10** A linked guest's lines become this venue's first-party history for them (feeds "usuals here", M7.4).
 
 ### M5 — Bar screen and kitchen screen

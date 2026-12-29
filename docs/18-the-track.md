@@ -109,9 +109,12 @@ account; an imported diary can't be wiped by a failed upload.
 
 - [ ] `EntryBackend` interface + Supabase and local implementations (review #15), with tests for add,
       rollback, sign-in migration and import.
-- [ ] Launch from the phone's cache; a quiet "offline" line; never "signed out" because a read failed (#1).
-- [ ] Outbox: writes kept on the phone and sent in order; "2 waiting to sync" (#2); lints on (#16).
-- [ ] Thumbnails at thumbnail size, cached by storage path (#13); small things (#17).
+- [x] Launch from the phone's cache; never "signed out" because a read failed (#1). *(29 Dec: the
+      profile and the diary are kept per account; the server fills in behind.)*
+- [~] Outbox: writes kept on the phone and sent in order; "2 waiting to sync" (#2); lints on (#16).
+      *(29 Dec: `test_m_app/lib/data/outbox.dart`, with the calendar's "N changes waiting to sync". Lints
+      not yet.)*
+- [x] Thumbnails at thumbnail size, cached by storage path (#13). *(29 Dec.)* Small things (#17) still open.
 - [ ] Same behaviour on the website's `store.ts` where it applies (a failed write says so).
 
 **Gate:** in airplane mode, open the app signed in, log three drinks, delete one, kill the app, turn the
@@ -134,8 +137,10 @@ and the guest are in the same night, live — with the guest in control of what'
       passport's inputs for them are still to add.)
 - [ ] **My tab and receipts** (M17.7): the guest sees only their own lines; a receipt offers "add these to
       my diary" — the guest writes their own entries; "send to Split".
-- [ ] **Live, not polled** (M4.9): Supabase Realtime for new tickets, table requests and "ready", with
-      the current 15-second polling kept as the fallback.
+- [x] **Live, not polled** (M4.9): Supabase Realtime for new tickets, table requests and "ready", with
+      the current 15-second polling kept as the fallback. *(29 Dec, migration 060: the venue app hears a
+      per-venue signal — never data — and re-reads; polling drops to once a minute while live. The
+      guest's "your number is ready" still polls.)*
 - [ ] **Push** (M5.6, M7.6): "your order was accepted", "food's ready" to the server, a table request to
       staff. Needs FCM (Android) and APNs (iOS) keys from the maintainer.
 - [ ] Guest-side parity on the website for each of the above (M17.10).
