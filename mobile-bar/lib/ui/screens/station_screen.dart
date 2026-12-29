@@ -18,6 +18,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../data/backend.dart';
+import '../../data/live.dart';
 import '../../data/models.dart';
 import '../../data/prefs.dart';
 import '../../data/session.dart';
@@ -116,6 +117,7 @@ class _StationScreenState extends State<StationScreen> {
     if (!ok) setState(() => _moved.remove(l.id));
   }
 
+  DateTime _polled = DateTime.now();
   List<MenuItem>? _menu;
   DateTime _menuAt = DateTime.fromMillisecondsSinceEpoch(0);
   void _menuChanged() => _menu = null;
@@ -125,8 +127,12 @@ class _StationScreenState extends State<StationScreen> {
     super.initState();
     // Phone orders land without anyone keying them: look a little more often — only
     // while this screen is the one in front (a hidden tab doesn't poll).
+    // With the live line open (060) orders arrive as they're placed, and this clock
+    // only checks once a minute as a safety net.
     _tick = Timer.periodic(Duration(seconds: widget.venue.tableService ? 10 : 15), (_) {
-      if (mounted && TickerMode.valuesOf(context).enabled) floorRev.bump();
+      if (!mounted || !TickerMode.valuesOf(context).enabled || !Live.instance.pollDue(_polled)) return;
+      _polled = DateTime.now();
+      floorRev.bump();
     });
     menuRev.addListener(_menuChanged);
     keepAwake(true);

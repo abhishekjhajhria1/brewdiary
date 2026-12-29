@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../data/live.dart';
 import '../../data/backend.dart';
 import '../../data/models.dart';
 import '../../data/prefs.dart';
@@ -34,6 +35,7 @@ class _DoorScreenState extends State<DoorScreen> {
   /// This phone's taps tonight, newest last — "Undo" takes back the last one.
   final _mine = <int>[];
   Timer? _tick;
+  DateTime _polled = DateTime.now();
 
   @override
   void initState() {
@@ -42,7 +44,9 @@ class _DoorScreenState extends State<DoorScreen> {
     doorRev.addListener(_load);
     // Other phones on the door: re-read every 10 seconds while this is on screen.
     _tick = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (mounted && TickerMode.valuesOf(context).enabled) _load();
+      if (!mounted || !TickerMode.valuesOf(context).enabled || !Live.instance.pollDue(_polled)) return;
+      _polled = DateTime.now();
+      _load();
     });
   }
 

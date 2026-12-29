@@ -9,6 +9,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../data/backend.dart';
+import '../../data/live.dart';
 import '../../data/models.dart';
 import '../../data/prefs.dart';
 import '../../data/session.dart';
@@ -79,6 +80,7 @@ class FloorScreen extends StatefulWidget {
 
 class _FloorScreenState extends State<FloorScreen> {
   Timer? _tick;
+  DateTime _polled = DateTime.now();
 
   /// What the inbox held at the last read: a new order or call on the 20-second
   /// heartbeat earns one "look up" buzz (and the banner's pulse), never a stream of them.
@@ -101,7 +103,9 @@ class _FloorScreenState extends State<FloorScreen> {
     // A calm heartbeat: the floor re-reads itself every 20 seconds while it's on screen.
     // Only while the floor is the tab in front: a hidden tab doesn't poll.
     _tick = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (mounted && TickerMode.valuesOf(context).enabled) floorRev.bump();
+      if (!mounted || !TickerMode.valuesOf(context).enabled || !Live.instance.pollDue(_polled)) return;
+      _polled = DateTime.now();
+      floorRev.bump();
     });
   }
 

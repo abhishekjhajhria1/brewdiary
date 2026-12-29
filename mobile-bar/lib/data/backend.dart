@@ -42,6 +42,13 @@ abstract class Backend {
   Future<void> verifyEmailCode(String email, String code);
   Future<void> signOut();
 
+  // ── live service (060) ────────────────────────────────────────────────────
+  /// "Something changed" at [venueId], as it happens: a topic each time ('lines',
+  /// 'requests', 'calls', 'tabs', 'waitlist', 'door', 'menu', 'bookings'). Never the
+  /// data itself — screens read again through their own calls, under their own rules.
+  /// [onState] says whether the line is open, so polling can step in when it isn't.
+  Stream<String> serviceSignals(String venueId, {void Function(bool open)? onState});
+
   // ── venues ────────────────────────────────────────────────────────────────
   Future<List<Venue>> myVenues();
   Future<Venue> createVenue({

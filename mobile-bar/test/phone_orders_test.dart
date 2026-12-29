@@ -131,6 +131,27 @@ void main() {
       expect(_labelled('Pickup number 1'), findsNothing);
     });
 
+    testWidgets('live (060): a phone order reaches the bar\'s screen the moment the venue\'s signal says so', (t) async {
+      final backend = await bootApp(t, size: const Size(390, 1800));
+      await backend.updateVenue('demo-bar', ordersDirect: true);
+      await tapText(t, 'The Amber Room');
+      await Session.instance.refreshVenues();
+      await t.pumpAndSettle();
+      await tapInView(t, 'Bar tickets');
+      int negronis() => find.text('Negroni').evaluate().length;
+      final before = negronis();
+
+      final table = (await backend.tables('demo-bar')).firstWhere((x) => !x.isPickup);
+      backend.guestOrder(table.code, [(item: 'm1', qty: 1)], quiet: true);
+      await t.pump(const Duration(seconds: 2));
+      expect(negronis(), before, reason: 'nothing has told the bar yet, and its clock is 10 s');
+
+      backend.signal('demo-bar', 'lines'); // what the database's trigger sends
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pumpAndSettle();
+      expect(negronis(), greaterThan(before), reason: 'heard on the live line: on the bar\'s screen at once');
+    });
+
     testWidgets('confirm mode: a pickup point\'s order waits for an OK, then gets its number', (t) async {
       final backend = await bootApp(t, size: const Size(390, 1600));
       await backend.saveTable('demo-bar', const VenueTable(id: 'pk', label: 'Window', code: '', kind: 'pickup'), isNew: true);

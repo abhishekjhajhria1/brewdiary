@@ -923,6 +923,26 @@ try {
     ok("a counter holds pickup points, never tables", vt && /new\.kind <> 'pickup'/.test(vt.d));
   }
 
+  // ── live service: a signal, never data (060) ──
+  if (!have.includes("venue_signals")) {
+    console.log("  ~ live service (060) not applied — skipping");
+  } else {
+    console.log("\n── live service: a signal the bar's screen hears, never data (060) ──");
+    const cols = (await all(`select column_name c from information_schema.columns where table_schema = 'public' and table_name = 'venue_signals' order by ordinal_position`)).map((r) => r.c);
+    ok("venue_signals holds a venue, a topic and a time — no guest, item, amount or staff member", cols.join(",") === "venue_id,topic,changed_at", `— ${cols.join(",")}`);
+    const sw = await all(`select policyname from pg_policies where schemaname = 'public' and tablename = 'venue_signals' and cmd <> 'SELECT'`);
+    ok("venue_signals: NO client write policy (the trigger writes it)", sw.length === 0, `— found ${sw.map((x) => x.policyname).join(", ")}`);
+    const sr = await one(`select qual from pg_policies where schemaname = 'public' and tablename = 'venue_signals' and cmd = 'SELECT'`);
+    ok("venue_signals: only that venue's active staff can hear it", sr && /is_venue_staff\(venue_id, auth\.uid\(\)\)/.test(sr.qual ?? ""));
+    const tf = await one(`select p.prosecdef sd, p.proconfig::text cfg from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'touch_venue_signal'`);
+    ok("touch_venue_signal(): SECURITY DEFINER with a pinned search_path", tf && tf.sd && /search_path=public/.test(tf.cfg ?? ""));
+    const trg = (await all(`select c.relname t from pg_trigger g join pg_class c on c.oid = g.tgrelid join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and not g.tgisinternal and g.tgname = c.relname || '_signal'`)).map((r) => r.t);
+    for (const t of ["order_lines", "tabs", "order_requests", "table_calls", "waitlist", "door_events", "venue_menu_items", "reservations"]) {
+      ok(`${t}: a change pings its venue's live signal`, trg.includes(t), "— trigger MISSING");
+    }
+  }
+
   // Supabase keeps extensions (pgcrypto…) in the `extensions` schema. A public function
   // pinned to search_path=public that calls one unqualified works on a laptop and fails
   // in production. None may.

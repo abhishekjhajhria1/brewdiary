@@ -168,6 +168,38 @@ class SupabaseBackend implements Backend {
 
   // ── venues ────────────────────────────────────────────────────────────────
   @override
+  Stream<String> serviceSignals(String venueId, {void Function(bool open)? onState}) {
+    RealtimeChannel? channel;
+    late final StreamController<String> out;
+    out = StreamController<String>(
+      onListen: () {
+        // venue_signals carries a venue, a topic and a time; RLS lets only this venue's
+        // active staff hear it, and Realtime checks that on every message (060).
+        channel = _c
+            .channel('venue-signals:$venueId')
+            .onPostgresChanges(
+              event: PostgresChangeEvent.all,
+              schema: 'public',
+              table: 'venue_signals',
+              filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'venue_id', value: venueId),
+              callback: (p) {
+                final topic = (p.newRecord['topic'] ?? p.oldRecord['topic']) as String?;
+                if (topic != null && !out.isClosed) out.add(topic);
+              },
+            )
+            .subscribe((status, _) => onState?.call(status == RealtimeSubscribeStatus.subscribed));
+      },
+      onCancel: () async {
+        final c = channel;
+        channel = null;
+        onState?.call(false);
+        if (c != null) await _c.removeChannel(c);
+      },
+    );
+    return out.stream;
+  }
+
+  @override
   Future<List<Venue>> myVenues() => _run(() async {
         final me = _me;
         List<Map<String, dynamic>> rows;

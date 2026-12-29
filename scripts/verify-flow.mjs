@@ -1500,6 +1500,16 @@ try {
     ok("a chef can't open tabs", await refused(() => as(chef, `select public.open_tab($1,$2,$3,null,2)`, [bistro, randomUUID(), t1])));
     const n = (await as(waiter, `select public.add_order_lines($1, $2::jsonb) n`, [tab, JSON.stringify([{ item: paneer, qty: 2, note: "less spicy" }, { item: negroni, qty: 1, seat: 2 }, { item: soda, qty: 1 }])])).rows[0].n;
     ok("a server takes an order; each line priced by the server", n === 3);
+    if ((await db.query(`select to_regclass('public.venue_signals') r`)).rows[0].r) {
+      // 060: the order pinged the venue's live signal, so the bar's screen hears it at once.
+      ok("an order pings the venue's live signal — a topic, never the order (060)",
+        (await db.query(`select count(*)::int n from public.venue_signals where venue_id = $1 and topic = 'lines'`, [bistro])).rows[0].n === 1);
+      ok("…the kitchen at this venue can hear it", (await as(chef, `select count(*)::int n from public.venue_signals where venue_id = $1`, [bistro])).rows[0].n > 0);
+      const outsider = await mkUser("Outsider", `vf-outsider-${t}`);
+      ok("…someone who doesn't work here hears nothing", (await as(outsider, `select count(*)::int n from public.venue_signals where venue_id = $1`, [bistro])).rows[0].n === 0);
+      ok("…and no app can write a signal, not even the owner's",
+        await refused(() => as(owner, `insert into public.venue_signals (venue_id, topic) values ($1, 'bookings')`, [bistro])));
+    }
     const lines = (await db.query(`select * from public.order_lines where tab_id = $1`, [tab])).rows;
     const lineOf = (name) => lines.find((l) => l.name === name);
     ok("the paneer goes to the kitchen, the negroni to the bar", lineOf("Paneer Tikka").station === "kitchen" && lineOf("Negroni").station === "bar");

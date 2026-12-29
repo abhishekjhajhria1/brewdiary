@@ -436,6 +436,21 @@ class FakeBackend implements Backend {
   }
 
   // ── venues ────────────────────────────────────────────────────────────────
+  // ── live service (060) ──
+  final _signals = StreamController<(String, String)>.broadcast();
+
+  /// Whether the stand-in's live line reports itself open (polling slows when it is).
+  bool liveOpen = false;
+
+  /// Tests: something changed at [venueId], as the database's trigger would say.
+  void signal(String venueId, String topic) => _signals.add((venueId, topic));
+
+  @override
+  Stream<String> serviceSignals(String venueId, {void Function(bool open)? onState}) {
+    onState?.call(liveOpen);
+    return _signals.stream.where((s) => s.$1 == venueId).map((s) => s.$2);
+  }
+
   @override
   Future<List<Venue>> myVenues() async {
     _needUser();
@@ -2219,7 +2234,9 @@ class FakeBackend implements Backend {
 
   /// For tests: a guest's phone sends an order from a table's or pickup point's [code] —
   /// straight onto the tickets when the venue says so, else into the inbox for an OK.
-  void guestOrder(String code, List<({String item, int qty})> items, {String? note}) {
+  /// A guest orders from a table's code. [quiet]: no refresh is bumped here — the only
+  /// way the screens learn of it is the live line (060) or their own clock.
+  void guestOrder(String code, List<({String item, int qty})> items, {String? note, bool quiet = false}) {
     final vid = _tables.entries.firstWhere((e) => e.value.any((t) => t.code == code)).key;
     final v = _venue(vid);
     final point = _tables[vid]!.firstWhere((t) => t.code == code);
@@ -2243,7 +2260,7 @@ class FakeBackend implements Backend {
     } else {
       _inbox.putIfAbsent(vid, () => []).add(InboxItem(kind: 'order', id: newId(), tableId: point.id, tableLabel: point.label, createdAt: DateTime.now(), lines: lines, note: note, hasAlcohol: lines.any((l) => l.alcohol)));
     }
-    floorRev.bump();
+    if (!quiet) floorRev.bump();
   }
 
   @override

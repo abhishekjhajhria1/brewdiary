@@ -3,6 +3,7 @@
 // do it doesn't see — and the database refuses it anyway.
 import 'package:flutter/material.dart';
 
+import '../data/live.dart';
 import '../data/models.dart';
 import '../data/session.dart';
 import '../logic/roles.dart';
@@ -52,6 +53,12 @@ class _ShellState extends State<Shell> {
   /// all five at once on arrival (which fired every tab's loads together).
   final Set<String> _visited = {};
 
+  @override
+  void dispose() {
+    Live.instance.follow(null); // left the venue: stop listening
+    super.dispose();
+  }
+
   Widget _page(BarTab t, Venue v) => switch (t) {
         // Counters run a till; places with tables run the floor; a kitchen-only role
         // lands on its tickets.
@@ -76,6 +83,8 @@ class _ShellState extends State<Shell> {
         final tabs = tabsFor(v);
         final current = tabs.contains(_tab) ? _tab : tabs.first;
         _visited.add('${v.id}/${current.name}');
+        // While this venue is open here, its screens hear changes as they happen (060).
+        Live.instance.follow(v.id);
         return Scaffold(
           resizeToAvoidBottomInset: true,
           body: Ambient(
