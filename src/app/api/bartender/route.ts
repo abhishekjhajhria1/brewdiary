@@ -1,4 +1,3 @@
-import OpenAI from "openai";
 import {
   SYSTEM_PROMPT,
   contextBlock,
@@ -9,6 +8,7 @@ import {
 import { rateLimit, clientKey } from "@/lib/ratelimit";
 import { recordExchange, retrieveSimilar, aiDbEnabled, type SimilarExchange } from "@/lib/aidb";
 import { getServerUser } from "@/lib/supabase-server";
+import { aiProviders, streamChat } from "@/lib/aiProviders";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,13 +21,13 @@ const MAX_TOTAL_CHARS = 8_000; // whole conversation payload
 const RATE_LIMIT = 20; // requests…
 const RATE_WINDOW_MS = 60_000; // …per minute, per client
 
-// Provider-agnostic: any OpenAI-compatible endpoint. Configure via env —
+// Provider-agnostic: any OpenAI-compatible endpoint, with fallbacks for when a free
+// tier's limit is hit — see src/lib/aiProviders.ts. Configure via env —
 //   AI_API_KEY   (required to go live)
 //   AI_BASE_URL  (default Groq — the chosen TEACHER while we distill our own
 //                 Ninkasi; later this points at our self-hosted fine-tune)
 //   AI_MODEL     (e.g. llama-3.3-70b-versatile, grok-4-fast, gemini-2.0-flash)
-const BASE_URL = process.env.AI_BASE_URL || "https://api.groq.com/openai/v1";
-const MODEL = process.env.AI_MODEL || "llama-3.3-70b-versatile";
+//   AI_FALLBACK_1_API_KEY / _BASE_URL / _MODEL (…_2_, …_3_) — tried in order on a 429
 
 /** Resolve to `fallback` if `p` hasn't settled in `ms` — keeps a cold embedder from delaying chat. */
 function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -90,10 +90,9 @@ export async function POST(req: Request) {
   const totalChars = messages.reduce((n, m) => n + m.content.length, 0);
   if (totalChars > MAX_TOTAL_CHARS) return new Response("Message too long", { status: 413 });
 
-  const key = process.env.AI_API_KEY;
-  if (!key) return unavailable(503, "Ninkasi isn't switched on yet.");
+  const providers = aiProviders();
+  if (providers.length === 0) return unavailable(503, "Ninkasi isn't switched on yet.");
 
-  const client = new OpenAI({ apiKey: key, baseURL: BASE_URL });
   const lastUser = messages.filter((m) => m.role === "user").at(-1)?.content ?? "";
   const ctxText = contextBlock(context);
 
@@ -103,16 +102,18 @@ export async function POST(req: Request) {
     aiDbEnabled && lastUser ? await withTimeout(retrieveSimilar(lastUser, 4), 2_000, [] as SimilarExchange[]) : [];
 
   try {
-    const completion = await client.chat.completions.create({
-      model: MODEL,
-      stream: true,
-      temperature: 0.8,
-      max_tokens: 500,
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT + ctxText + groundingBlock(memory) },
-        ...messages.map((m) => ({ role: m.role, content: m.content })),
-      ],
-    });
+    const { stream: completion, provider } = await streamChat(
+      {
+        temperature: 0.8,
+        max_tokens: 500,
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT + ctxText + groundingBlock(memory) },
+          ...messages.map((m) => ({ role: m.role, content: m.content })),
+        ],
+      },
+      providers,
+    );
+    const MODEL = provider.model;
 
     // If the user consented, resolve WHO they are concurrently with streaming (server-
     // trusted, from the session cookie — not a client-supplied id) so we can record the

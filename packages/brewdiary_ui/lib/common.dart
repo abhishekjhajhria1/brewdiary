@@ -1349,9 +1349,27 @@ class Loader<D> extends StatefulWidget {
   /// The same, for a whole page: build the page around the error (keep its top
   /// bar and back button) — `retry` runs the load again.
   final Widget Function(BuildContext context, VoidCallback retry)? failed;
-  const Loader({super.key, required this.load, required this.builder, this.refresh, this.deps, this.retry = false, this.failed});
+
+  /// Remember the last answer under this key (include the venue or person it's
+  /// for), so coming back to the screen opens with what it showed last time — no
+  /// skeleton — while the fresh answer loads quietly behind it.
+  final Object? cacheKey;
+  const Loader({super.key, required this.load, required this.builder, this.refresh, this.deps, this.retry = false, this.failed, this.cacheKey});
   @override
   State<Loader<D>> createState() => _LoaderState<D>();
+
+  /// Last answers by [cacheKey], newest last; the oldest go past [_keep].
+  static final Map<Object, Object?> _answers = {};
+  static const _keep = 64;
+
+  /// Forget every remembered answer (on sign-out, so the next person sees none).
+  static void forgetAll() => _answers.clear();
+
+  static void _remember(Object key, Object? data) {
+    _answers.remove(key);
+    _answers[key] = data;
+    if (_answers.length > _keep) _answers.remove(_answers.keys.first);
+  }
 }
 
 class _LoaderState<D> extends State<Loader<D>> {
@@ -1363,6 +1381,7 @@ class _LoaderState<D> extends State<Loader<D>> {
   @override
   void initState() {
     super.initState();
+    _data = _remembered(widget.cacheKey);
     widget.refresh?.addListener(_reload);
     _reload();
   }
@@ -1374,6 +1393,7 @@ class _LoaderState<D> extends State<Loader<D>> {
       old.refresh?.removeListener(_reload);
       widget.refresh?.addListener(_reload);
     }
+    if (old.cacheKey != widget.cacheKey) _data = _remembered(widget.cacheKey) ?? _data;
     if (old.deps != widget.deps) _reload();
   }
 
@@ -1383,12 +1403,20 @@ class _LoaderState<D> extends State<Loader<D>> {
     super.dispose();
   }
 
+  /// What was last shown under [key] — only if it's this screen's kind of answer.
+  D? _remembered(Object? key) {
+    final v = key == null ? null : Loader._answers[key];
+    return v is D ? v : null;
+  }
+
   Future<void> _reload() async {
     final gen = ++_gen;
     if (mounted) setState(() => _loading = true);
     try {
       final d = await widget.load();
       if (!mounted || gen != _gen) return;
+      final key = widget.cacheKey;
+      if (key != null) Loader._remember(key, d);
       setState(() {
         _data = d;
         _loading = false;

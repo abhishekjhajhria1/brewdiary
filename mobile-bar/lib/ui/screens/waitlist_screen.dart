@@ -35,6 +35,7 @@ class WaitlistScreen extends StatelessWidget {
               const SizedBox(height: S.l),
             ],
             Loader<List<WaitParty>>(
+              cacheKey: 'waitlist:${venue.id}',
               load: () => Backend.i.waitlist(venue.id),
               refresh: floorRev,
               retry: true,

@@ -116,17 +116,26 @@ class _StationScreenState extends State<StationScreen> {
     if (!ok) setState(() => _moved.remove(l.id));
   }
 
+  List<MenuItem>? _menu;
+  DateTime _menuAt = DateTime.fromMillisecondsSinceEpoch(0);
+  void _menuChanged() => _menu = null;
+
   @override
   void initState() {
     super.initState();
-    // Phone orders land without anyone keying them: look a little more often.
-    _tick = Timer.periodic(Duration(seconds: widget.venue.tableService ? 10 : 15), (_) => floorRev.bump());
+    // Phone orders land without anyone keying them: look a little more often — only
+    // while this screen is the one in front (a hidden tab doesn't poll).
+    _tick = Timer.periodic(Duration(seconds: widget.venue.tableService ? 10 : 15), (_) {
+      if (mounted && TickerMode.valuesOf(context).enabled) floorRev.bump();
+    });
+    menuRev.addListener(_menuChanged);
     keepAwake(true);
   }
 
   @override
   void dispose() {
     _tick?.cancel();
+    menuRev.removeListener(_menuChanged);
     keepAwake(false);
     super.dispose();
   }
@@ -194,13 +203,24 @@ class _StationScreenState extends State<StationScreen> {
         _StationBar(venue: widget.venue, station: widget.station, onPrinter: _printerSheet),
         const SizedBox(height: S.m),
         Loader<(List<OrderLine>, List<GuestTonight>, List<MenuItem>)>(
+          cacheKey: 'station:${widget.venue.id}:${widget.station}',
           load: () async {
-            final lines = await Backend.i.stationLines(widget.venue.id, widget.station);
             // The bar sees the taste each table shared, so the drink is one they'll like.
-            final guests = widget.station == 'bar' && Session.instance.can(Cap.tasteShare)
-                ? await Backend.i.guestsTonight(widget.venue.id).catchError((_) => const <GuestTonight>[])
-                : const <GuestTonight>[];
-            final menu = await Backend.i.menu(widget.venue.id).catchError((_) => const <MenuItem>[]);
+            final wantsGuests = widget.station == 'bar' && Session.instance.can(Cap.tasteShare);
+            // The menu barely changes during a night: kept for a minute (or until someone
+            // edits it), not downloaded whole with every look at the tickets.
+            final kept = _menu;
+            final fresh = kept != null && DateTime.now().difference(_menuAt) < const Duration(minutes: 1);
+            // All three at once, not one after another.
+            final (lines, guests, menu) = await (
+              Backend.i.stationLines(widget.venue.id, widget.station),
+              wantsGuests ? Backend.i.guestsTonight(widget.venue.id).catchError((_) => const <GuestTonight>[]) : Future.value(const <GuestTonight>[]),
+              fresh ? Future.value(kept) : Backend.i.menu(widget.venue.id).catchError((_) => kept ?? const <MenuItem>[]),
+            ).wait;
+            if (!fresh) {
+              _menu = menu;
+              _menuAt = DateTime.now();
+            }
             return (lines, guests, menu);
           },
           refresh: floorRev,

@@ -53,6 +53,7 @@ class MenuScreen extends StatelessWidget {
             child: Text('Draft away — guests see your ${word.toLowerCase()} once brewdiary verifies you.', style: T.caption(bd)),
           ),
         Loader<List<MenuItem>>(
+          cacheKey: 'menu:${venue.id}',
           load: () => Backend.i.menu(venue.id),
           refresh: menuRev,
           retry: true,

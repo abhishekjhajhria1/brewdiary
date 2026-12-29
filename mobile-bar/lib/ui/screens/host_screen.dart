@@ -91,6 +91,7 @@ class ShiftCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final bd = context.bd;
     return Loader<HostBrief>(
+      cacheKey: 'brief:${venue.id}',
       load: () => loadHostBrief(venue),
       refresh: Listenable.merge([roomsRev, menuRev, perksRev, venueRev]),
       deps: venue.id,

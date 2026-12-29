@@ -80,8 +80,34 @@ class AuthStore extends ChangeNotifier {
   void _set(AuthStatus s, Profile? p) {
     status = s;
     profile = p;
+    // The profile is kept on the phone, so the next launch opens straight into the
+    // app — no blank screen while the server is asked, and no "signed out" when
+    // there's no signal.
+    if (s == AuthStatus.authed && p != null) Prefs.setJson(_cacheKey, p.toJson());
     notifyListeners();
   }
+
+  static const _cacheKey = 'brewdiary.profile.v1';
+
+  /// The profile last seen for [userId] on this phone, if any.
+  Profile? _cached(String userId) {
+    final raw = Prefs.getJson<Map<String, dynamic>>(_cacheKey);
+    if (raw == null || raw['id'] != userId) return null;
+    try {
+      return Profile.fromJson(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Signed out on purpose: what was kept for that account leaves the phone with it.
+  void _forget() {
+    Prefs.remove(_cacheKey);
+    onSignedOut?.call();
+  }
+
+  /// Set by the diary store: clears its copy of the diary when someone signs out.
+  void Function()? onSignedOut;
 
   void init() {
     if (_initialized) return;
@@ -98,10 +124,15 @@ class AuthStore extends ChangeNotifier {
   Future<void> _applySession(Session? session) async {
     final user = session?.user;
     if (user == null) {
+      final was = profile != null;
       _set(AuthStatus.anon, null);
+      if (was || Prefs.getJson<Object>(_cacheKey) != null) _forget();
       return;
     }
     if (profile?.id == user.id && status == AuthStatus.authed) return;
+    // Open from the phone's copy at once; the server is asked behind it.
+    final kept = _cached(user.id);
+    if (kept != null) _set(AuthStatus.authed, kept);
     try {
       // Sign-up answers with a session AND the auth listener fires for it: share one
       // lookup rather than racing two inserts for the same profile row.
@@ -117,7 +148,24 @@ class AuthStore extends ChangeNotifier {
     } catch (e) {
       logDebug(e);
       if (_profileFor?.id == user.id) _profileFor = null; // let the next try start fresh
+      // A read that failed is not a sign-out: with the phone's copy we stay in, and
+      // look again when the app comes back to the front.
+      if (kept != null) return;
       if (db?.auth.currentUser?.id == user.id) _set(AuthStatus.anon, null);
+    }
+  }
+
+  /// Ask the server again (the app came back to the front, or the signal returned):
+  /// a profile opened from the phone's copy gets its fresh version.
+  Future<void> refresh() async {
+    final c = db;
+    final user = c?.auth.currentUser;
+    if (c == null || user == null) return;
+    try {
+      final row = await c.from('profiles').select(_profileCols).eq('id', user.id).maybeSingle();
+      if (row != null && db?.auth.currentUser?.id == user.id) _set(AuthStatus.authed, Profile.fromRow(row));
+    } catch (e) {
+      logDebug(e);
     }
   }
 

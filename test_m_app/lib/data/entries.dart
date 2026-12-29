@@ -2,23 +2,28 @@
 //   • logged OUT → local mode: entries live on the device (the onboarding diary).
 //   • logged IN  → remote mode: entries live in Supabase, scoped to the user.
 // On sign-in, local entries are migrated up. Writes are OPTIMISTIC: the cache updates
-// immediately (snappy darken), the DB write runs in the background and rolls back
-// on failure. Everything visual stays DERIVED from these rows.
+// immediately (snappy darken). Signed in, each write goes through the OUTBOX
+// (outbox.dart): kept on the phone and sent in order when there's a signal, so a
+// drink logged in a basement bar is never lost. The signed-in diary is also kept on
+// the phone, so the app opens on it at once and the server only fills in what
+// changed. Everything visual stays DERIVED from these rows.
+import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:brewdiary_core/date.dart';
 import 'package:brewdiary_core/types.dart';
 import 'auth.dart';
 import 'base.dart';
+import 'outbox.dart';
 
 const _localKey = 'brewdiary.entries.v1';
 const _archiveKey = 'brewdiary.entries.archive.v1'; // put-away entries, signed out
 const _entryCols = 'id, date, drink, type, mood, note, venue, who_with, visibility, created_at, entry_photos(id, url, sort_order)';
 
-class EntryStore extends ChangeNotifier {
+class EntryStore extends ChangeNotifier with WidgetsBindingObserver {
   EntryStore._();
   static final instance = EntryStore._();
 
@@ -39,7 +44,169 @@ class EntryStore extends ChangeNotifier {
 
   void _setCache(List<Entry> next) {
     _cache = List.unmodifiable(next);
+    _memo.clear();
+    _keepSoon();
     notifyListeners();
+  }
+
+  // ── derived, worked out once per change ───────────────────────────────────
+  final Map<String, Object?> _memo = {};
+  String? _memoDay;
+
+  /// A value derived from the diary (streaks, words, the year), worked out once per
+  /// change and shared by every screen that asks — not again on every rebuild of
+  /// every tab. Still derived, never stored: it's forgotten the moment the diary
+  /// changes, and at midnight (streaks count from today).
+  T derived<T>(String key, T Function(List<Entry> entries) compute) {
+    final day = todayKey();
+    if (day != _memoDay) {
+      _memo.clear();
+      _memoDay = day;
+    }
+    return _memo.putIfAbsent(key, () => compute(_cache)) as T;
+  }
+
+  // ── the signed-in diary, kept on the phone ────────────────────────────────
+  static const _keptPrefix = 'brewdiary.diary.';
+  String _keptKey(String uid) => '$_keptPrefix$uid.v1';
+  String _outboxKey(String uid) => 'brewdiary.outbox.$uid.v1';
+  Timer? _keepTimer;
+
+  void _keepSoon() {
+    final uid = _user;
+    if (!_remote || uid == null) return;
+    _keepTimer?.cancel();
+    _keepTimer = Timer(const Duration(milliseconds: 400), () => _keepNow(uid));
+  }
+
+  void _keepNow(String uid) {
+    _keepTimer?.cancel();
+    if (_user != uid || !_remote) return;
+    Prefs.setJson(_keptKey(uid), [for (final e in _cache) e.toJson()]);
+  }
+
+  List<Entry> _readKept(String uid) => (Prefs.getJson<List<dynamic>>(_keptKey(uid)) ?? const []).map(Entry.tryParse).whereType<Entry>().toList();
+
+  /// Signed out on purpose: this phone forgets that diary (the next person to pick
+  /// it up sees none of it). Writes still waiting stay queued for that account and
+  /// go the next time it signs in.
+  void _forgetKept() {
+    _keepTimer?.cancel();
+    for (final k in Prefs.keys().where((k) => k.startsWith(_keptPrefix)).toList()) {
+      Prefs.remove(k);
+    }
+  }
+
+  // ── the outbox ────────────────────────────────────────────────────────────
+  Outbox? _box;
+  Timer? _retryTimer;
+
+  /// How many of this phone's writes are still waiting for the server.
+  final waiting = ValueNotifier<int>(0);
+
+  /// Send what's waiting, in order. Safe to call any time; it does nothing offline
+  /// beyond trying once and scheduling another go.
+  Future<void> flush() async {
+    final c = db, me = _user, box = _box;
+    if (c == null || me == null || box == null || !_remote || box.isEmpty) return;
+    await box.drain((op) => _send(c, op, me), onRejected: _rejected, stillValid: () => _user == me && _remote);
+    if (!box.isEmpty && _user == me) {
+      _retryTimer?.cancel();
+      _retryTimer = Timer(const Duration(seconds: 20), flush);
+    }
+  }
+
+  /// The server said no for good. Rule refusals and bad data are permanent; anything
+  /// else (no signal, an expired session, a timeout) is worth another try.
+  static bool _permanent(PostgrestException x) {
+    final code = x.code ?? '';
+    if (code == '23505') return false; // "already there" — handled as delivered
+    if (code.length != 5) return false; // PGRST… (an expired session), HTTP-ish: retry
+    return code.startsWith('22') || code.startsWith('23') || code == '42501' || code == 'P0001';
+  }
+
+  Future<(Sent, List<OutboxOp>)> _send(SupabaseClient c, OutboxOp op, String me) async {
+    try {
+      switch (op.kind) {
+        case OpKind.add:
+          final e = op.entry!;
+          var fresh = true;
+          try {
+            await c.from('entries').insert(_entryToRow(e, me));
+          } on PostgrestException catch (x) {
+            if (x.code != '23505') rethrow;
+            fresh = false; // an earlier try landed before the answer got back
+          }
+          // A spark for VARIETY (a new drink) or a DRY DAY — fired only once the row is
+          // really in the database; the server checks the diary before it pays.
+          if (fresh && !op.quiet) {
+            c.rpc('award_diary', params: {
+              'kind': e.type == DrinkType.none ? 'dry-day' : 'new-drink',
+              'key': e.type == DrinkType.none ? e.date : e.drink,
+            }).catchError((_) => null);
+          }
+          return await _photosAfter(c, e, me, follow: true);
+        case OpKind.update:
+          final u = op.entry!;
+          await c.from('entries').update({
+            'date': u.date,
+            'drink': u.drink,
+            'type': u.type?.name,
+            'mood': u.mood,
+            'note': u.note,
+            'venue': u.venue,
+            'who_with': u.whoWith,
+            'visibility': u.visibility.name,
+          }).eq('id', u.id);
+          if (op.photosChanged) {
+            if (!await _reconcilePhotos(u.id, u.photos ?? const [], me)) return (Sent.offline, const <OutboxOp>[]);
+            unawaited(reload());
+          }
+          return (Sent.ok, const <OutboxOp>[]);
+        case OpKind.archive:
+          await c.rpc('archive_entry', params: {'eid': op.id});
+          return (Sent.ok, const <OutboxOp>[]);
+        case OpKind.photos:
+          return await _photosAfter(c, op.entry!, me, follow: false);
+      }
+    } on PostgrestException catch (x) {
+      logDebug(x);
+      return (_permanent(x) ? Sent.rejected : Sent.offline, const <OutboxOp>[]);
+    } catch (x) {
+      logDebug(x);
+      return (Sent.offline, const <OutboxOp>[]);
+    }
+  }
+
+  /// Upload an entry's on-phone photos. What didn't make it is queued again (right
+  /// after the add, so its order holds) rather than dropped.
+  Future<(Sent, List<OutboxOp>)> _photosAfter(SupabaseClient c, Entry e, String me, {required bool follow}) async {
+    if (!(e.photos?.any((p) => p.isLocal) ?? false)) return (Sent.ok, const <OutboxOp>[]);
+    final (synced, done) = await _syncPhotos(e.id, e.photos, me);
+    if (synced != null) _setCache(_cache.map((x) => x.id == e.id ? x.copyWith(photos: () => synced) : x).toList());
+    if (done) return (Sent.ok, const <OutboxOp>[]);
+    final rest = OutboxOp(OpKind.photos, e.id, entry: e.copyWith(photos: () => synced));
+    return follow ? (Sent.ok, [rest]) : (Sent.offline, const <OutboxOp>[]);
+  }
+
+  void _rejected(OutboxOp op) {
+    if (op.kind == OpKind.add) {
+      // The server refused it outright: show what's true rather than pretend.
+      _setCache(_cache.where((x) => x.id != op.id).toList());
+    } else {
+      unawaited(reload());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _remote) {
+      unawaited(auth.refresh());
+      unawaited(reload());
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      final uid = _user;
+      if (uid != null) _keepNow(uid); // never lose the last few hundred ms to a swipe-away
+    }
   }
 
   // ── local persistence ─────────────────────────────────────────────────────
@@ -86,34 +253,48 @@ class EntryStore extends ChangeNotifier {
       };
 
   // ── photo storage ─────────────────────────────────────────────────────────
-  /// Upload any on-device photos to the bucket + insert entry_photos rows.
-  Future<List<Photo>?> _syncPhotos(String entryId, List<Photo>? photos, String userId) async {
+  /// Upload any on-device photos to the bucket + insert entry_photos rows. Returns
+  /// the photos (uploaded ones now by URL, the rest still on the phone) and whether
+  /// every one made it.
+  Future<(List<Photo>?, bool)> _syncPhotos(String entryId, List<Photo>? photos, String userId) async {
     final c = db;
-    if (c == null || photos == null || photos.isEmpty) return photos;
+    if (c == null || photos == null || photos.isEmpty) return (photos, true);
     final out = <Photo>[];
+    var done = true;
     var order = 0;
     for (final p in photos) {
       if (p.isLocal) {
         try {
-          final bytes = await File(p.url).readAsBytes();
+          final file = File(p.url);
+          if (!file.existsSync()) {
+            order++;
+            continue; // the file is gone from the phone: nothing left to send
+          }
+          final bytes = await file.readAsBytes();
           final path = '$userId/$entryId/${p.id}';
           await c.storage.from('photos').uploadBinary(path, bytes, fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'));
-          await c.from('entry_photos').insert({'id': p.id, 'entry_id': entryId, 'user_id': userId, 'url': path, 'sort_order': order});
+          try {
+            await c.from('entry_photos').insert({'id': p.id, 'entry_id': entryId, 'user_id': userId, 'url': path, 'sort_order': order});
+          } on PostgrestException catch (x) {
+            if (x.code != '23505') rethrow; // already recorded by an earlier try
+          }
           out.add(Photo(id: p.id, url: _publicUrl(path)));
         } catch (e) {
           logDebug(e);
+          out.add(p); // kept on the phone; the outbox tries again
+          done = false;
         }
       } else {
         out.add(p);
       }
       order++;
     }
-    return out;
+    return (out, done);
   }
 
-  Future<void> _reconcilePhotos(String entryId, List<Photo> photos, String userId) async {
+  Future<bool> _reconcilePhotos(String entryId, List<Photo> photos, String userId) async {
     final c = db;
-    if (c == null) return;
+    if (c == null) return true;
     final keep = photos.map((p) => p.id).toSet();
     final existing = rows(await c.from('entry_photos').select('id, url').eq('entry_id', entryId));
     for (final row in existing) {
@@ -122,7 +303,8 @@ class EntryStore extends ChangeNotifier {
         await c.from('entry_photos').delete().eq('id', row['id'] as String);
       }
     }
-    await _syncPhotos(entryId, photos.where((p) => p.isLocal).toList(), userId);
+    final (_, done) = await _syncPhotos(entryId, photos.where((p) => p.isLocal).toList(), userId);
+    return done;
   }
 
   // ── remote ops ────────────────────────────────────────────────────────────
@@ -138,31 +320,31 @@ class EntryStore extends ChangeNotifier {
       final data = await c.from('entries').select(_entryCols).eq('user_id', me).order('date', ascending: true);
       if (_user != me || !_remote) return; // they switched account meanwhile
       final fresh = rows(data).map(_rowToEntry).toList();
-      final mine = {for (final e in _touched.entries) if (e.value > since) e.key};
+      // What this phone wrote since the read began, and what's still in the outbox,
+      // wins over the server's older answer.
+      final mine = {for (final e in _touched.entries) if (e.value > since) e.key, ...?_box?.ids};
       _setCache([
         for (final e in fresh)
           if (!mine.contains(e.id)) e,
         for (final e in _cache)
           if (mine.contains(e.id)) e,
       ]);
+      unawaited(flush()); // the server answered: anything waiting can go now
     } catch (e) {
       logDebug(e);
     }
   }
 
-  /// True only if the rows actually landed — the local diary is never cleared otherwise.
-  Future<bool> _migrateLocalToRemote(List<Entry> local, String userId) async {
-    final c = db;
-    if (c == null || local.isEmpty) return true;
-    try {
-      await c.from('entries').insert(local.map((e) => _entryToRow(e, userId)).toList());
-    } catch (_) {
-      return false;
-    }
+  /// The signed-out diary comes up into the account through the outbox, so it's
+  /// never cleared before it's safely queued — and it still arrives if sign-in
+  /// happened with a weak signal.
+  void _queueLocalUp(List<Entry> local) {
+    final box = _box;
+    if (box == null || local.isEmpty) return;
     for (final e in local) {
-      await _syncPhotos(e.id, e.photos, userId);
+      box.add(OutboxOp(OpKind.add, e.id, entry: e, quiet: true));
     }
-    return true;
+    _writeLocal(const []);
   }
 
   Future<void> _applyAuth() async {
@@ -170,14 +352,26 @@ class EntryStore extends ChangeNotifier {
     if (a.status == AuthStatus.loading) return;
     if (a.isAuthed && db != null) {
       if (_remote && _user == a.meId) return;
-      _user = a.meId;
+      final uid = a.meId!;
+      _user = uid;
       _remote = true;
+      _retryTimer?.cancel();
+      _box = Outbox(_outboxKey(uid), onChange: (n) => waiting.value = n)..load();
+      // The diary at once, from this phone: last seen + anything still waiting to go.
+      _setCache(_box!.applyTo(_readKept(uid)));
       final local = _readLocal();
-      if (local.isNotEmpty && await _migrateLocalToRemote(local, _user!)) await _writeLocal(const []);
+      if (local.isNotEmpty) {
+        _queueLocalUp(local);
+        _setCache(_box!.applyTo(_cache));
+      }
       await reload();
+      await flush();
     } else {
       _remote = false;
       _user = null;
+      _box = null;
+      _retryTimer?.cancel();
+      waiting.value = 0;
       _touched.clear();
       _setCache(_readLocal());
     }
@@ -187,6 +381,8 @@ class EntryStore extends ChangeNotifier {
     if (_wired) return;
     _wired = true;
     _setCache(_readLocal());
+    auth.onSignedOut = _forgetKept;
+    WidgetsBinding.instance.addObserver(this);
     _applyAuth();
     auth.addListener(_applyAuth);
   }
@@ -218,28 +414,10 @@ class EntryStore extends ChangeNotifier {
     _touch(entry.id);
     _setCache([..._cache, entry]);
 
-    final c = db;
-    if (_remote && _user != null && c != null) {
-      final userId = _user!;
-      () async {
-        try {
-          await c.from('entries').insert(_entryToRow(entry, userId));
-        } catch (e) {
-          logDebug(e);
-          _setCache(_cache.where((x) => x.id != entry.id).toList());
-          return;
-        }
-        // A spark for VARIETY (a new drink) or a DRY DAY — fired only once the row is
-        // really in the database; the server checks the diary before it pays.
-        c.rpc('award_diary', params: {
-          'kind': entry.type == DrinkType.none ? 'dry-day' : 'new-drink',
-          'key': entry.type == DrinkType.none ? entry.date : entry.drink,
-        }).catchError((_) => null);
-        final synced = await _syncPhotos(entry.id, entry.photos, userId);
-        if (!identical(synced, entry.photos)) {
-          _setCache(_cache.map((x) => x.id == entry.id ? x.copyWith(photos: () => synced) : x).toList());
-        }
-      }();
+    final box = _box;
+    if (_remote && box != null) {
+      box.add(OutboxOp(OpKind.add, entry.id, entry: entry));
+      unawaited(flush());
     } else {
       _writeLocal(_cache);
     }
@@ -251,29 +429,10 @@ class EntryStore extends ChangeNotifier {
   void updateEntry(Entry updated, {bool photosChanged = false}) {
     _touch(updated.id);
     _setCache(_cache.map((e) => e.id == updated.id ? updated : e).toList());
-    final c = db;
-    if (_remote && _user != null && c != null) {
-      final userId = _user!;
-      () async {
-        try {
-          await c.from('entries').update({
-            'date': updated.date,
-            'drink': updated.drink,
-            'type': updated.type?.name,
-            'mood': updated.mood,
-            'note': updated.note,
-            'venue': updated.venue,
-            'who_with': updated.whoWith,
-            'visibility': updated.visibility.name,
-          }).eq('id', updated.id);
-          if (photosChanged) {
-            await _reconcilePhotos(updated.id, updated.photos ?? const [], userId);
-            await reload();
-          }
-        } catch (e) {
-          logDebug(e);
-        }
-      }();
+    final box = _box;
+    if (_remote && box != null) {
+      box.add(OutboxOp(OpKind.update, updated.id, entry: updated, photosChanged: photosChanged));
+      unawaited(flush());
     } else {
       _writeLocal(_cache);
     }
@@ -290,13 +449,11 @@ class EntryStore extends ChangeNotifier {
     final gone = _cache.where((e) => e.id == id).toList();
     _touch(id);
     _setCache(_cache.where((e) => e.id != id).toList());
-    final c = db;
-    if (_remote && _user != null && c != null) {
-      c.rpc('archive_entry', params: {'eid': id}).catchError((Object e) {
-        logDebug(e);
-        reload(); // it didn't go: show it again rather than pretend
-        return null;
-      });
+    final box = _box;
+    if (_remote && box != null) {
+      // Put away through the outbox too: after its add and edits, never before them.
+      box.add(OutboxOp(OpKind.archive, id));
+      unawaited(flush());
     } else {
       _archiveLocal(gone);
       _writeLocal(_cache);

@@ -137,6 +137,32 @@ void main() {
     });
   });
 
+  testWidgets('a screen opened again shows its last answer at once, then the fresh one', (t) async {
+    addTearDown(Loader.forgetAll);
+    var answer = 'first';
+    Widget screen() => _host(Loader<String>(
+          cacheKey: 'floor:v1',
+          load: () async {
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+            return answer;
+          },
+          builder: (_, d, _) => Text(d ?? 'skeleton'),
+        ));
+    await t.pumpWidget(screen());
+    expect(find.text('skeleton'), findsOneWidget, reason: 'nothing remembered the first time');
+    await t.pump(const Duration(milliseconds: 250));
+    await t.pumpAndSettle();
+    expect(find.text('first'), findsOneWidget);
+
+    await t.pumpWidget(_host(const SizedBox())); // left the screen
+    answer = 'second';
+    await t.pumpWidget(screen());
+    expect(find.text('first'), findsOneWidget, reason: 'back on the screen: last time\'s answer, no skeleton');
+    await t.pump(const Duration(milliseconds: 250));
+    await t.pumpAndSettle();
+    expect(find.text('second'), findsOneWidget);
+  });
+
   testWidgets('blur can be switched off, and surfaces turn firm instead', (t) async {
     addTearDown(() => Blur.setting.value = true);
     await t.pumpWidget(_host(const Glass(blur: true, child: SizedBox(width: 100, height: 40))));

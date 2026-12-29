@@ -68,7 +68,21 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
       }
     });
     user = Backend.i.currentUser;
-    if (user != null) await refreshVenues(notify: false);
+    if (user != null) {
+      // Open on the venues this device last saw (no splash held while the server is
+      // asked, and a bar with no signal still opens); the real list follows behind.
+      // Someone who was locked out last time waits for the server instead, so a
+      // pause never drops off the screen for a moment.
+      final kept = _readKept(user!.id);
+      if (kept != null) {
+        venues = kept;
+        final want = Prefs.getString(_venueKey);
+        venue = venues.where((v) => v.id == want).firstOrNull ?? (venues.length == 1 ? venues.first : null);
+        unawaited(refreshVenues());
+      } else {
+        await refreshVenues(notify: false);
+      }
+    }
     ready = true;
     notifyListeners();
     venueRev.addListener(_onVenueChange);
@@ -173,7 +187,37 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
       final keep = venue?.id ?? Prefs.getString(_venueKey);
       venue = venues.where((v) => v.id == keep).firstOrNull ?? (venues.length == 1 && !_onList ? venues.first : null);
     }
+    _keep();
     if (notify && _shape != before) notifyListeners();
+  }
+
+  static const _keptKey = 'bar.venues.kept.v1';
+
+  /// What the last good check found, kept for the next launch — only while nobody is
+  /// locked out and the check reached the server.
+  void _keep() {
+    final me = user?.id;
+    if (me == null || error != null) return;
+    if (lockedOut != null) {
+      Prefs.remove(_keptKey);
+      return;
+    }
+    Prefs.setJson(_keptKey, {
+      'user': me,
+      'venues': [for (final v in venues) {...v.toRow(), 'my_role': v.myRole.db}],
+    });
+  }
+
+  List<Venue>? _readKept(String userId) {
+    final raw = Prefs.getJson<Map<String, dynamic>>(_keptKey);
+    if (raw == null || raw['user'] != userId || raw['venues'] is! List) return null;
+    try {
+      return [
+        for (final r in raw['venues'] as List) Venue.fromRow(Map<String, dynamic>.from(r as Map), StaffRole.parse(r['my_role'] as String?)),
+      ];
+    } catch (_) {
+      return null;
+    }
   }
 
   /// After a sign-in completes: take the backend's user and load their venues.
@@ -213,6 +257,7 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
     user = null;
     _clear();
     Prefs.remove(_venueKey);
+    Prefs.remove(_keptKey);
     notifyListeners();
   }
 

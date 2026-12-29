@@ -110,6 +110,30 @@ class Venue {
         myRole: role,
       );
 
+  /// The row [Venue.fromRow] reads, so the venue list can be kept on the device and
+  /// the app opens on it before the server answers.
+  Map<String, dynamic> toRow() => {
+        'id': id,
+        'name': name,
+        'slug': slug,
+        'created_by': createdBy,
+        'city': city,
+        'kind': kind.db,
+        'serves_alcohol': servesAlcohol,
+        'country': country,
+        'region': region,
+        'currency': currency,
+        'quiet_nights': quietNights,
+        'geohash': geohash,
+        'area_share': areaShare,
+        'table_service': tableService,
+        'capacity': capacity,
+        'orders_direct': ordersDirect,
+        'orders_paused': ordersPaused,
+        'orders_anon': ordersAnon,
+        'verified': verified,
+      };
+
   LegalClass get legal => legalClass(kind, servesAlcohol: servesAlcohol);
   bool get sellsAlcohol => legal != LegalClass.noAlcohol;
 

@@ -99,7 +99,10 @@ class _FloorScreenState extends State<FloorScreen> {
   void initState() {
     super.initState();
     // A calm heartbeat: the floor re-reads itself every 20 seconds while it's on screen.
-    _tick = Timer.periodic(const Duration(seconds: 20), (_) => floorRev.bump());
+    // Only while the floor is the tab in front: a hidden tab doesn't poll.
+    _tick = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted && TickerMode.valuesOf(context).enabled) floorRev.bump();
+    });
   }
 
   @override
@@ -123,6 +126,7 @@ class _FloorScreenState extends State<FloorScreen> {
         ShiftNotesCard(venue: v),
         NextSteps(venue: v),
         Loader<FloorData>(
+          cacheKey: 'floor:${v.id}',
           load: () => loadFloor(v),
           refresh: floorRev,
           retry: true,

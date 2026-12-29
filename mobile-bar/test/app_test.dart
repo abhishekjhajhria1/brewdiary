@@ -1,4 +1,6 @@
 // Walk-throughs on the stand-in venues: the real screens, the real rules, no network.
+import 'package:brewdiary_bar/app.dart';
+import 'package:brewdiary_bar/data/backend.dart';
 import 'package:brewdiary_bar/data/prefs.dart';
 import 'package:brewdiary_bar/data/session.dart';
 import 'package:brewdiary_bar/ui/screens/not_connected_screen.dart';
@@ -8,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers.dart';
+import 'support/fake_backend.dart';
 
 void main() {
   setUpAll(loadFonts);
@@ -274,6 +277,46 @@ void main() {
     expect(find.textContaining('bwdy.site/t/'), findsWidgets);
     expect(find.text('Share the link'), findsOneWidget);
     expect(find.text('Write an NFC sticker'), findsOneWidget);
+  });
+
+  testWidgets('with no signal the app still opens on the venue, from what this device last saw', (t) async {
+    // Online once: the venue list is kept on the device.
+    await bootApp(t);
+    await tapText(t, 'The Amber Room');
+    final kept = {for (final k in ['bar.venues.kept.v1', 'bar.venue.v1']) k: Prefs.getString(k)!};
+
+    // The next launch, in a basement with no signal.
+    SharedPreferences.setMockInitialValues(kept);
+    Prefs.useInstance(await SharedPreferences.getInstance());
+    final backend = FakeBackend.seeded(signedIn: true)..offline = true;
+    Backend.use(backend);
+    Session.instance = Session();
+    await Session.instance.restore();
+    await t.pumpWidget(const BarApp());
+    await t.pumpAndSettle();
+    expect(Session.instance.venue?.name, 'The Amber Room');
+    expect(find.text('FLOOR'), findsWidgets, reason: 'straight into the venue, not a list with an error');
+    expect(find.text('Your venues'), findsNothing);
+  });
+
+  testWidgets('signing out forgets what each screen remembered', (t) async {
+    await bootApp(t);
+    await tapText(t, 'The Amber Room');
+    await tapText(t, 'MORE');
+    await tapInView(t, 'Sign out');
+    await t.tap(find.text('Sign out').last); // the confirmation's button
+    await t.pumpAndSettle();
+    expect(Session.instance.signedIn, isFalse);
+    // A fresh Loader with the key a venue screen used finds nothing remembered.
+    Object? shown = 'nothing yet';
+    await t.pumpWidget(MaterialApp(
+      home: Loader<Object>(cacheKey: 'floor:demo-bar', load: () => Future<Object>.delayed(const Duration(seconds: 1), () => 'fresh'), builder: (_, d, _) {
+        shown = d ?? 'nothing yet';
+        return const SizedBox();
+      }),
+    ));
+    expect(shown, 'nothing yet', reason: 'the floor the last person saw is gone');
+    await t.pump(const Duration(seconds: 2)); // let the fresh load finish
   });
 
   testWidgets('switching venue goes back to the list', (t) async {

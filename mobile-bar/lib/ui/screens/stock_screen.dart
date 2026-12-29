@@ -49,6 +49,7 @@ class StockScreen extends StatelessWidget {
               const SizedBox(height: S.l),
             ],
             Loader<(List<ShopProduct>, Map<String, int>)>(
+              cacheKey: 'stock:${venue.id}',
               load: () async => (await Backend.i.products(venue.id), await Backend.i.stock(venue.id)),
               refresh: stockRev,
               retry: true,

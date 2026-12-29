@@ -1,6 +1,6 @@
-import OpenAI from "openai";
 import { HOST_SYSTEM_PROMPT, coerceHostBrief, summarizeHostBrief, type ChatMessage } from "@/lib/hostAdvisor";
 import { rateLimit, clientKey } from "@/lib/ratelimit";
+import { aiProviders, streamChat } from "@/lib/aiProviders";
 import { getServerUser } from "@/lib/supabase-server";
 
 export const runtime = "nodejs";
@@ -18,8 +18,6 @@ const MAX_MSGS = 10;
 const MAX_MSG_CHARS = 800;
 const MAX_TOTAL_CHARS = 5_000;
 
-const BASE_URL = process.env.AI_BASE_URL || "https://api.groq.com/openai/v1";
-const MODEL = process.env.AI_MODEL || "llama-3.3-70b-versatile";
 
 function isChatMessage(m: unknown): m is ChatMessage {
   if (typeof m !== "object" || m === null) return false;
@@ -57,18 +55,15 @@ export async function POST(req: Request) {
     .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_MSG_CHARS) }));
   if (messages.reduce((n, m) => n + m.content.length, 0) > MAX_TOTAL_CHARS) return new Response("Message too long", { status: 413 });
 
-  const key = process.env.AI_API_KEY;
-  if (!key) return unavailable(503, "Ninkasi isn't switched on yet.");
+  const providers = aiProviders();
+  if (providers.length === 0) return unavailable(503, "Ninkasi isn't switched on yet.");
 
   const turns: ChatMessage[] = messages.length ? messages : [{ role: "user", content: "Brief me for this shift: the few things I need to know, most important first." }];
   try {
-    const completion = await new OpenAI({ apiKey: key, baseURL: BASE_URL }).chat.completions.create({
-      model: MODEL,
-      stream: true,
-      temperature: 0.5,
-      max_tokens: 360,
-      messages: [{ role: "system", content: HOST_SYSTEM_PROMPT + summarizeHostBrief(brief) }, ...turns],
-    });
+    const { stream: completion, provider } = await streamChat(
+      { temperature: 0.5, max_tokens: 360, messages: [{ role: "system", content: HOST_SYSTEM_PROMPT + summarizeHostBrief(brief) }, ...turns] },
+      providers,
+    );
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
@@ -84,7 +79,7 @@ export async function POST(req: Request) {
         }
       },
     });
-    return new Response(stream, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "x-host-model": MODEL } });
+    return new Response(stream, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "x-host-model": provider.model } });
   } catch {
     return unavailable(502, "Ninkasi couldn't answer just now — try again.");
   }

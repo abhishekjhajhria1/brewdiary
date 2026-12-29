@@ -43,6 +43,7 @@ class TabScreen extends StatelessWidget {
           onRefresh: () async => floorRev.bump(),
           children: [
             Loader<(List<OrderLine>, ServiceTab?, String?)>(
+              cacheKey: 'tab:$tabId',
               load: () async {
                 final lines = await Backend.i.tabLines(tabId);
                 final tab = (await Backend.i.openTabs(venue.id)).where((t) => t.id == tabId).firstOrNull;

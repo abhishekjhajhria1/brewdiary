@@ -41,7 +41,9 @@ class _DoorScreenState extends State<DoorScreen> {
     _load();
     doorRev.addListener(_load);
     // Other phones on the door: re-read every 10 seconds while this is on screen.
-    _tick = Timer.periodic(const Duration(seconds: 10), (_) => _load());
+    _tick = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (mounted && TickerMode.valuesOf(context).enabled) _load();
+    });
   }
 
   @override

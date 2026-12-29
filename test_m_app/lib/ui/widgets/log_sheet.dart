@@ -262,7 +262,7 @@ class _LogSheetState extends State<LogSheet> {
     final remaining = 4 - _photos.length;
     if (remaining <= 0) return;
     try {
-      final picked = await ImagePicker().pickMultiImage(maxWidth: 1600, imageQuality: 82, limit: remaining);
+      final picked = await ImagePicker().pickMultiImage(maxWidth: 1280, imageQuality: 80, limit: remaining);
       if (picked.isEmpty) return;
       // Copy into the app's own storage so a local (signed-out) entry keeps its photo.
       final dir = await getApplicationDocumentsDirectory();

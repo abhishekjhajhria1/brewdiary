@@ -1,0 +1,84 @@
+# A nightly copy of the app database. Supabase's free plan keeps NO backups, so this
+# is the backup until the project moves to Pro (docs/10 §Backups).
+#
+# What it does: pg_dump of the app database (SUPABASE_DB_URL, the secret the database
+# checks already use) → gzip → encrypted with BACKUP_PASSPHRASE (AES-256, gpg) → kept
+# as a workflow artifact for 30 days, and also put in a Cloudflare R2 bucket when the R2
+# secrets are set (10 GB free, no egress fees).
+#
+# The dump holds people's diaries, so it is NEVER stored unencrypted: without
+# BACKUP_PASSPHRASE the job stops before dumping anything. Without SUPABASE_DB_URL it
+# says so and skips (a fork, or before the server is switched on) — a missing secret
+# is not a failure.
+#
+# Restore: download the artifact (or the R2 object), then
+#   gpg --batch --decrypt --passphrase "$BACKUP_PASSPHRASE" brewdiary-<date>.sql.gz.gpg | gunzip | psql "$TARGET_DB_URL"
+name: nightly backup
+
+on:
+  schedule:
+    - cron: "17 21 * * *" # 21:17 UTC = 02:47 IST, after the bars close
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+    steps:
+      - name: Check the secrets
+        id: check
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::notice::No SUPABASE_DB_URL secret — nothing to back up yet. Skipping."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::Set the BACKUP_PASSPHRASE secret first: a diary backup is never stored unencrypted."
+            exit 1
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Dump, compress, encrypt
+        if: steps.check.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y-%m-%d)"
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          # pg_dump from the Postgres 17 image: a client at least as new as the server.
+          # --no-owner/--no-privileges keep it restorable into a fresh project.
+          docker run --rm -e PGCONNECT_TIMEOUT=30 postgres:17 \
+            pg_dump --no-owner --no-privileges --schema=public --schema=storage "$SUPABASE_DB_URL" \
+            | gzip -9 \
+            | gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase "$BACKUP_PASSPHRASE" \
+                  -o "brewdiary-$stamp.sql.gz.gpg"
+          size=$(stat -c %s "brewdiary-$stamp.sql.gz.gpg")
+          # A dump that small means pg_dump failed quietly (a pipe can hide it).
+          if [ "$size" -lt 1024 ]; then echo "::error::The backup is only $size bytes — check SUPABASE_DB_URL."; exit 1; fi
+          echo "Backup: $size bytes (encrypted)"
+
+      - name: Keep it as an artifact (30 days)
+        if: steps.check.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: brewdiary-${{ env.STAMP }}
+          path: brewdiary-${{ env.STAMP }}.sql.gz.gpg
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Also put it in Cloudflare R2
+        if: steps.check.outputs.run == 'true' && env.R2_BUCKET != ''
+        run: |
+          set -euo pipefail
+          AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" AWS_DEFAULT_REGION=auto \
+            aws s3 cp "brewdiary-$STAMP.sql.gz.gpg" "s3://$R2_BUCKET/db/brewdiary-$STAMP.sql.gz.gpg" \
+            --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --only-show-errors
