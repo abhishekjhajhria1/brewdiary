@@ -938,9 +938,39 @@ try {
     ok("touch_venue_signal(): SECURITY DEFINER with a pinned search_path", tf && tf.sd && /search_path=public/.test(tf.cfg ?? ""));
     const trg = (await all(`select c.relname t from pg_trigger g join pg_class c on c.oid = g.tgrelid join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and not g.tgisinternal and g.tgname = c.relname || '_signal'`)).map((r) => r.t);
-    for (const t of ["order_lines", "tabs", "order_requests", "table_calls", "waitlist", "door_events", "venue_menu_items", "reservations"]) {
+    for (const t of ["order_lines", "tabs", "order_requests", "table_calls", "waitlist", "door_events", "venue_menu_items", "reservations",
+                     ...(have.includes("venue_feedback") ? ["venue_feedback"] : [])]) {
       ok(`${t}: a change pings its venue's live signal`, trg.includes(t), "— trigger MISSING");
     }
+  }
+
+  // ── going out: a place's page, app bookings, the queue, a word after (061) ──
+  if (!fns.includes("request_booking")) {
+    console.log("  ~ going out (061) not applied — skipping");
+  } else {
+    console.log("\n── going out: a place's page, a table from the app, the queue, a word after (061) ──");
+    for (const f of ["venue_page", "request_booking", "my_bookings", "cancel_my_booking", "answer_booking", "join_queue", "my_queue",
+                     "leave_queue", "feedback_due", "leave_feedback", "my_feedback", "venue_feedback_list", "reply_feedback", "been_here_lately"]) {
+      ok(`fn ${f}()`, fns.includes(f), "— MISSING");
+    }
+    const sw = await one(`select count(*)::int n from information_schema.columns where table_schema = 'public' and table_name = 'venues'
+      and column_name in ('bookings_open', 'bookings_auto', 'queue_open') and column_default = 'false'`);
+    ok("app bookings, auto-confirm and the phone queue all start OFF", sw && sw.n === 3);
+    const vp = await one(`select pg_get_functiondef('public.venue_page(text)'::regprocedure) d`);
+    ok("venue_page(): a directory entry — never joins perks or offers", vp && !/venue_perks|discount|offer/.test(vp.d));
+    ok("venue_page(): only verified places in a researched country (like Discover)", vp && /v\.verified/.test(vp.d) && /jurisdiction_policy/.test(vp.d));
+    const fr = await one(`select relrowsecurity r from pg_class where oid = 'public.venue_feedback'::regclass`);
+    ok("venue_feedback: RLS on", fr && fr.r);
+    const fp = await all(`select policyname from pg_policies where schemaname = 'public' and tablename = 'venue_feedback'`);
+    ok("venue_feedback: NO policy at all — only its functions read or write it", fp.length === 0, `— found ${fp.map((x) => x.policyname).join(", ")}`);
+    const fl = await all(`select a.attname from pg_proc p, unnest(p.proargnames) with ordinality a(attname, n)
+      where p.proname = 'venue_feedback_list' and p.pronamespace = 'public'::regnamespace`);
+    ok("venue_feedback_list(): never returns who wrote it (no author column)", fl.length > 0 && !fl.some((x) => /author|user|handle/.test(x.attname)));
+    const lf = await one(`select pg_get_functiondef('public.leave_feedback(uuid,text,text,text,boolean)'::regprocedure) d`);
+    ok("leave_feedback(): only after being there (been_here_lately)", lf && /been_here_lately/.test(lf.d));
+    ok("leave_feedback(): earns nothing (no point_events, no perk)", lf && !/point_events|perk/.test(lf.d));
+    const gt = (await all(`select tgname from pg_trigger where not tgisinternal and tgname in ('reservations_who_guard', 'waitlist_who_guard')`)).map((r) => r.tgname);
+    ok("only the guest puts a booking or a queue place in their own name (two guards)", gt.length === 2, `— have ${gt.join(", ")}`);
   }
 
   // Supabase keeps extensions (pgcrypto…) in the `extensions` schema. A public function

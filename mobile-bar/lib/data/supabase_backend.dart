@@ -260,7 +260,7 @@ class SupabaseBackend implements Backend {
       });
 
   @override
-  Future<void> updateVenue(String venueId, {String? name, String? city, List<int>? quietNights, String? geohash, bool? servesAlcohol, bool? areaShare, bool? tableService, int? capacity, bool? ordersDirect, bool? ordersAnon}) => _run(() async {
+  Future<void> updateVenue(String venueId, {String? name, String? city, List<int>? quietNights, String? geohash, bool? servesAlcohol, bool? areaShare, bool? tableService, int? capacity, bool? ordersDirect, bool? ordersAnon, String? about, int? priceBand, List<String>? highlights, Map<int, (String, String)>? hours, bool? bookingsOpen, bool? bookingsAuto, int? bookingMaxParty, bool? queueOpen}) => _run(() async {
         final patch = <String, dynamic>{};
         if (name != null) {
           if (name.trim().isEmpty) throw const BackendError('Name can\'t be empty.');
@@ -278,6 +278,20 @@ class SupabaseBackend implements Backend {
           if (capacity > 20000) throw const BackendError('Capacity is 1 to 20,000 people.');
           patch['capacity'] = capacity > 0 ? capacity : null;
         }
+        if (about != null) {
+          if (about.trim().length > 280) throw const BackendError('A few lines: 280 characters at most.');
+          patch['about'] = about.trim().isEmpty ? null : about.trim();
+        }
+        if (priceBand != null) patch['price_band'] = priceBand > 0 ? priceBand.clamp(1, 4) : null;
+        if (highlights != null) {
+          if (highlights.length > 6) throw const BackendError('Six highlights at most.');
+          patch['highlights'] = highlights;
+        }
+        if (hours != null) patch['hours'] = Venue.hoursJson(hours);
+        if (bookingsOpen != null) patch['bookings_open'] = bookingsOpen;
+        if (bookingsAuto != null) patch['bookings_auto'] = bookingsAuto;
+        if (bookingMaxParty != null) patch['booking_max_party'] = bookingMaxParty.clamp(1, 40);
+        if (queueOpen != null) patch['queue_open'] = queueOpen;
         if (patch.isEmpty) return;
         await _c.from('venues').update(patch).eq('id', venueId);
         venueRev.bump();
@@ -1088,6 +1102,8 @@ class SupabaseBackend implements Backend {
               note: r['note'] as String?,
               status: r['status'] as String,
               createdAt: DateTime.parse(r['created_at'] as String).toLocal(),
+              fromPhone: r['joined_by'] != null,
+              readyAt: r['ready_at'] == null ? null : DateTime.parse(r['ready_at'] as String).toLocal(),
             ),
         ];
       });
@@ -1246,6 +1262,26 @@ class SupabaseBackend implements Backend {
         await _c.from('reservations').update({'status': status, 'tab_id': ?tabId}).eq('id', bookingId);
         bookingsRev.bump();
         floorRev.bump();
+      });
+
+  // ── going out (061) ───────────────────────────────────────────────────────
+  @override
+  Future<void> answerBooking(String bookingId, bool yes, {String? reason}) => _run(() async {
+        await _c.rpc('answer_booking', params: {'bid': bookingId, 'yes': yes, 'reason': (reason?.trim().isEmpty ?? true) ? null : reason!.trim()});
+        bookingsRev.bump();
+      });
+
+  @override
+  Future<List<GuestFeedback>> feedback(String venueId, {int days = 30}) => _run(() async {
+        final rows = await _c.rpc('venue_feedback_list', params: {'vid': venueId, 'days': days});
+        return [for (final r in rows as List) GuestFeedback.fromRow(Map<String, dynamic>.from(r as Map))];
+      });
+
+  @override
+  Future<void> replyFeedback(String feedbackId, String text) => _run(() async {
+        if (text.trim().isEmpty) throw const BackendError('A reply needs a few words.');
+        await _c.rpc('reply_feedback', params: {'fid': feedbackId, 'words': text.trim()});
+        feedbackRev.bump();
       });
 
   // ── the door (052) ────────────────────────────────────────────────────────

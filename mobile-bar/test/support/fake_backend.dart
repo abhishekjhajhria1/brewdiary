@@ -492,7 +492,7 @@ class FakeBackend implements Backend {
   }
 
   @override
-  Future<void> updateVenue(String venueId, {String? name, String? city, List<int>? quietNights, String? geohash, bool? servesAlcohol, bool? areaShare, bool? tableService, int? capacity, bool? ordersDirect, bool? ordersAnon}) async {
+  Future<void> updateVenue(String venueId, {String? name, String? city, List<int>? quietNights, String? geohash, bool? servesAlcohol, bool? areaShare, bool? tableService, int? capacity, bool? ordersDirect, bool? ordersAnon, String? about, int? priceBand, List<String>? highlights, Map<int, (String, String)>? hours, bool? bookingsOpen, bool? bookingsAuto, int? bookingMaxParty, bool? queueOpen}) async {
     final i = _venues.indexWhere((v) => v.id == venueId);
     if (i < 0) throw const BackendError('No such venue.');
     final v = _venues[i];
@@ -508,6 +508,14 @@ class FakeBackend implements Backend {
       ordersDirect: ordersDirect,
       ordersAnon: ordersAnon,
       servesAlcohol: servesAlcohol == null || !v.kind.alcoholIsChoice ? null : servesAlcohol,
+      about: about,
+      priceBand: priceBand,
+      highlights: highlights,
+      hours: hours,
+      bookingsOpen: bookingsOpen,
+      bookingsAuto: bookingsAuto,
+      bookingMaxParty: bookingMaxParty,
+      queueOpen: queueOpen,
     );
     venueRev.bump();
   }
@@ -2338,7 +2346,7 @@ class FakeBackend implements Backend {
       final i = list.indexWhere((p) => p.id == partyId);
       if (i >= 0) {
         final p = list[i];
-        list[i] = WaitParty(id: p.id, name: p.name, party: p.party, quotedMin: p.quotedMin, note: p.note, status: status, createdAt: p.createdAt);
+        list[i] = WaitParty(id: p.id, name: p.name, party: p.party, quotedMin: p.quotedMin, note: p.note, status: status, createdAt: p.createdAt, fromPhone: p.fromPhone, readyAt: status == 'ready' ? DateTime.now() : p.readyAt);
       }
     }
     floorRev.bump();
@@ -2736,6 +2744,70 @@ class FakeBackend implements Backend {
     final i = list.indexWhere((x) => x.id == b.id);
     i < 0 ? list.add(b) : list[i] = b;
     bookingsRev.bump();
+  }
+
+  // ── going out (061) ──
+  final Map<String, List<GuestFeedback>> _feedback = {};
+
+  /// Tests: a guest books from the app (as request_booking would), joins the queue from
+  /// their phone, or leaves a quiet word after.
+  Booking guestBooks(String venueId, {required String name, required int party, required DateTime at, String? occasion, String? note}) {
+    final v = _venue(venueId);
+    final b = Booking(id: newId(), name: name, party: party, startsAt: at, status: v.bookingsAuto ? 'booked' : 'requested', fromApp: true, occasion: occasion, note: note);
+    _bookings.putIfAbsent(venueId, () => []).add(b);
+    bookingsRev.bump();
+    return b;
+  }
+
+  WaitParty guestQueues(String venueId, {required String name, required int party}) {
+    final p = WaitParty(id: newId(), name: name, party: party, createdAt: DateTime.now(), fromPhone: true);
+    _wait.putIfAbsent(venueId, () => []).add(p);
+    floorRev.bump();
+    return p;
+  }
+
+  GuestFeedback guestSays(String venueId, String feeling, {String? note, String? name}) {
+    final f = GuestFeedback(id: newId(), feeling: feeling, note: note, fromName: name, createdAt: DateTime.now());
+    _feedback.putIfAbsent(venueId, () => []).insert(0, f);
+    feedbackRev.bump();
+    return f;
+  }
+
+  @override
+  Future<void> answerBooking(String bookingId, bool yes, {String? reason}) async {
+    for (final e in _bookings.entries) {
+      final i = e.value.indexWhere((b) => b.id == bookingId);
+      if (i < 0) continue;
+      _can(e.key, Cap.seatGuests);
+      final b = e.value[i];
+      if (b.status != 'requested') throw const BackendError('That booking was already answered.');
+      e.value[i] = Booking(id: b.id, name: b.name, party: b.party, startsAt: b.startsAt, minutes: b.minutes, tableId: b.tableId, note: b.note, status: yes ? 'booked' : 'declined', fromApp: b.fromApp, occasion: b.occasion, declineReason: yes ? null : reason);
+      bookingsRev.bump();
+      return;
+    }
+    throw const BackendError('No such booking.');
+  }
+
+  @override
+  Future<List<GuestFeedback>> feedback(String venueId, {int days = 30}) async {
+    _can(venueId, Cap.guestCard);
+    final since = DateTime.now().subtract(Duration(days: days));
+    return [...(_feedback[venueId] ?? const <GuestFeedback>[]).where((f) => f.createdAt.isAfter(since))];
+  }
+
+  @override
+  Future<void> replyFeedback(String feedbackId, String text) async {
+    if (text.trim().isEmpty) throw const BackendError('A reply needs a few words.');
+    for (final e in _feedback.entries) {
+      final i = e.value.indexWhere((f) => f.id == feedbackId);
+      if (i < 0) continue;
+      _can(e.key, Cap.guestCard);
+      final f = e.value[i];
+      e.value[i] = GuestFeedback(id: f.id, feeling: f.feeling, note: f.note, fromName: f.fromName, reply: text.trim(), repliedAt: DateTime.now(), createdAt: f.createdAt);
+      feedbackRev.bump();
+      return;
+    }
+    throw const BackendError('No such feedback.');
   }
 
   @override

@@ -19,7 +19,7 @@ import '../widgets/pickers.dart';
 import '../widgets/shift_notes.dart' show timeWord;
 import 'tab_screen.dart';
 
-const _statusTone = {'booked': Tone.info, 'arrived': Tone.wait, 'seated': Tone.good, 'no_show': Tone.late, 'cancelled': Tone.calm};
+const _statusTone = {'requested': Tone.wait, 'booked': Tone.info, 'arrived': Tone.wait, 'seated': Tone.good, 'no_show': Tone.late, 'cancelled': Tone.calm, 'declined': Tone.calm};
 
 String dayWord(DateTime d, {DateTime? now}) {
   final n = now ?? DateTime.now();
@@ -84,11 +84,18 @@ class _BookingsScreenState extends State<BookingsScreen> {
                 final labels = {for (final t in tables) t.id: t.label};
                 if (list.isEmpty) return EmptyNote('No bookings for ${dayWord(_day).toLowerCase()}.${s.can(Cap.seatGuests) ? ' Add one with New booking.' : ''}');
                 final live = list.where((b) => b.live).fold<int>(0, (n, b) => n + b.party);
+                final asking = list.where((b) => b.asking).toList();
                 return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  // Asked for in the guest app (061): waiting for a yes or a no.
+                  if (asking.isNotEmpty) ...[
+                    SectionHeader('Asking to book · ${asking.length}', padding: const EdgeInsets.only(bottom: S.s)),
+                    Group(children: [for (final b in asking) _AskTile(b: b, clash: list.where((o) => o.id != b.id && o.live && bookingsClash(b, o)).map((o) => o.name).firstOrNull)]),
+                    const SizedBox(height: S.l),
+                  ],
                   Text('${list.where((b) => b.live).length} to come · $live guests', style: T.caption(context.bd)),
                   const SizedBox(height: S.s),
                   Group(children: [
-                    for (final b in list)
+                    for (final b in list.where((b) => !b.asking))
                       _BookingTile(
                         venue: v,
                         b: b,
@@ -135,7 +142,7 @@ class _BookingTile extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${b.name} · ${b.party}', style: T.row(bd, color: b.live ? bd.ink : bd.faint)),
-                Text([table == null ? 'any table' : 'table $table', '${b.minutes} min', if (b.note != null) b.note!].join(' · '), style: T.caption(bd)),
+                Text([table == null ? 'any table' : 'table $table', '${b.minutes} min', if (b.fromApp) 'from the app', if (b.occasion != null) occasionWord[b.occasion] ?? b.occasion!, if (b.note != null) b.note!].join(' · '), style: T.caption(bd)),
                 if (clash != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text('Double-booked with $clash on $table', style: T.sans(bd, size: 13, color: bd.accentText))),
               ]),
             ),
@@ -156,6 +163,65 @@ class _BookingTile extends StatelessWidget {
         SheetAction('No-show', icon: Ph.userMinus, onTap: () => runAction(context, () => Backend.i.setBookingStatus(b.id, 'no_show'), done: 'Marked as a no-show.')),
       if (b.live) SheetAction('Cancel the booking', icon: Ph.x, destructive: true, onTap: () => runAction(context, () => Backend.i.setBookingStatus(b.id, 'cancelled'), done: 'Cancelled.')),
     ]);
+  }
+}
+
+/// A booking a guest asked for in the app: who, when, how many, the occasion and note they
+/// gave — and a yes, or a no with a reason they'll see.
+class _AskTile extends StatelessWidget {
+  final Booking b;
+  final String? clash;
+  const _AskTile({required this.b, this.clash});
+
+  @override
+  Widget build(BuildContext context) {
+    final bd = context.bd;
+    final can = Session.instance.can(Cap.seatGuests);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 92, child: Text(timeWord(b.startsAt), maxLines: 1, softWrap: false, style: T.serif(bd, size: 18).copyWith(fontFeatures: T.tnum))),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${b.name} · ${b.party}', style: T.row(bd)),
+              Text(['from the app', if (b.occasion != null) occasionWord[b.occasion] ?? b.occasion!, if (b.note != null) b.note!].join(' · '), style: T.caption(bd)),
+              if (clash != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text('Around the same time as $clash', style: T.sans(bd, size: 13, color: bd.accentText))),
+            ]),
+          ),
+        ]),
+        if (can) ...[
+          const SizedBox(height: S.s),
+          Row(children: [
+            Expanded(child: BdButton('Confirm', icon: Ph.check, height: 44, onTap: () => runAction(context, () => Backend.i.answerBooking(b.id, true), done: '${b.name} is booked — they\'ll see it in their app.'))),
+            const SizedBox(width: S.s),
+            Expanded(child: BdButton('Can\'t do it', kind: BtnKind.secondary, height: 44, onTap: () => _decline(context))),
+          ]),
+        ],
+      ]),
+    );
+  }
+
+  Future<void> _decline(BuildContext context) async {
+    final ctl = TextEditingController();
+    await showBdSheet<void>(context, title: 'Can\'t take ${b.name}\'s booking', builder: (ctx) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('They see your reason in their app. Kind and short is best.', style: T.bodyMuted(ctx.bd)),
+        const SizedBox(height: S.m),
+        Wrap(spacing: S.s, runSpacing: S.s, children: [
+          for (final r in const ['We\'re full then', 'Private event that night', 'Too large a party for that time', 'We\'re closed then'])
+            BdChip(r, onTap: () => ctl.text = r),
+        ]),
+        const SizedBox(height: S.m),
+        LineField(controller: ctl, label: 'Reason (optional)', maxLength: 120, caps: TextCapitalization.sentences),
+        const SizedBox(height: S.l),
+        BdButton('Tell them', onTap: () async {
+          final ok = await runAction(ctx, () => Backend.i.answerBooking(b.id, false, reason: ctl.text), done: 'Declined — they\'ll see why.');
+          if (ok && ctx.mounted) Navigator.pop(ctx);
+        }),
+      ]);
+    });
+    ctl.dispose();
   }
 }
 

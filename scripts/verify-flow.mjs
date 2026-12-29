@@ -2326,6 +2326,84 @@ try {
     const shelf = (await anon(`select * from public.store_shelf($1)`, [`vf59-store-${t}`])).rows;
     ok("the store's shelf is public: what's in stock, at its price, never the count", shelf.some((p) => p.product_id === prod && Number(p.price) === 3200) && !shelf.some((p) => p.product_id === empty) && !shelf.some((p) => "on_hand" in p || "qty" in p));
   }
+  if ((await db.query(`select to_regprocedure('public.request_booking(uuid,text,timestamptz,int,text,text)') f`)).rows[0].f) {
+    console.log("\n── 30. going out: a place's page, a table from the app, the queue, a word after (061) ──");
+    const t = Date.now();
+    const guest = await mkUser("Asha", `vf-guest61-${t}`);
+    const guest2 = await mkUser("Ravi", `vf-guest61b-${t}`);
+    const hostess = await mkUser("Host", `vf-host61-${t}`);
+    const cook = await mkUser("Cook", `vf-cook61-${t}`);
+    const place = randomUUID();
+    const slug = `vf61-place-${t}`;
+    await as(owner, `insert into public.venues (id, name, slug, created_by, kind, serves_alcohol, country) values ($1,'Verify Terrace',$2,$3,'restaurant',true,'IN')`, [place, slug, owner]);
+    await as(owner, `insert into public.venue_staff (venue_id, user_id, role) values ($1,$2,'owner')`, [place, owner]);
+    await seat(place, hostess, "host");
+    await seat(place, cook, "kitchen");
+    await db.query(`update public.venues set verified = true where id = $1`, [place]);
+
+    // The page.
+    ok("a place starts NOT taking app bookings or a phone queue", (await db.query(`select bookings_open b, queue_open q from public.venues where id = $1`, [place])).rows[0].b === false);
+    ok("a page's highlights come from the fixed list only", await refused(() => as(owner, `update public.venues set highlights = array['free_shots'] where id = $1`, [place])));
+    ok("opening hours must be well-formed", await refused(() => as(owner, `update public.venues set hours = '{"9": ["18:00","23:00"]}'::jsonb where id = $1`, [place])));
+    await as(owner, `update public.venues set about = 'Rooftop dinners', price_band = 3, highlights = array['rooftop','live_music'], bookings_open = true, booking_max_party = 6, queue_open = true where id = $1`, [place]);
+    const page = (await anon(`select public.venue_page($1) p`, [slug])).rows[0].p;
+    ok("anyone can read the page: about, price band, highlights, booking open", page && page.about === "Rooftop dinners" && page.price_band === 3 && page.bookings_open === true);
+    ok("…a directory entry: no id, no perk, no offer on it", page && !("id" in page) && !Object.keys(page).some((k) => /perk|offer|discount|deal/.test(k)));
+
+    // A table from the app.
+    const bid = randomUUID();
+    const st = (await as(guest, `select public.request_booking($1,$2,now() + interval '1 day',4,'window please','birthday') s`, [bid, slug])).rows[0].s;
+    ok("a guest asks for a table; the place confirms it (requested)", st === "requested");
+    ok("…asking again with the same id (a retry) changes nothing", (await as(guest, `select public.request_booking($1,$2,now() + interval '1 day',4,null,null) s`, [bid, slug])).rows[0].s === "requested");
+    const row = (await db.query(`select name, booked_by, source, occasion, phone from public.reservations where id = $1`, [bid])).rows[0];
+    ok("…it carries the guest's display name and occasion, never a phone number", row.name === "Asha" && row.booked_by === guest && row.source === "app" && row.occasion === "birthday" && row.phone === null);
+    ok("a party bigger than the place's limit is refused", await refused(() => as(guest, `select public.request_booking($1,$2,now() + interval '2 days',9,null,null)`, [randomUUID(), slug])));
+    ok("a booking five minutes from now is refused", await refused(() => as(guest, `select public.request_booking($1,$2,now() + interval '5 minutes',2,null,null)`, [randomUUID(), slug])));
+    ok("the kitchen can't answer a booking", await refused(() => as(cook, `select public.answer_booking($1,true,null)`, [bid])));
+    await as(hostess, `select public.answer_booking($1,true,null)`, [bid]);
+    const mine = (await as(guest, `select * from public.my_bookings()`)).rows;
+    ok("the host confirms; the guest sees it booked, with the occasion", mine.some((b) => b.id === bid && b.status === "booked" && b.occasion === "birthday"));
+    ok("staff can't put a booking in a guest's name", await refused(() => as(owner, `insert into public.reservations (id, venue_id, name, party, starts_at, booked_by, source) values ($1,$2,'Asha',2,now() + interval '1 day',$3,'app')`, [randomUUID(), place, guest])));
+    ok("…or change why they booked", await refused(() => as(owner, `update public.reservations set occasion = 'work' where id = $1`, [bid])));
+    await as(guest, `select public.cancel_my_booking($1)`, [bid]);
+    ok("the guest cancels; the place sees it cancelled (no-show numbers stay true)", (await db.query(`select status from public.reservations where id = $1`, [bid])).rows[0].status === "cancelled");
+    const d1 = randomUUID();
+    await as(guest2, `select public.request_booking($1,$2,now() + interval '3 days',2,null,null)`, [d1, slug]);
+    await as(hostess, `select public.answer_booking($1,false,'Private event that night')`, [d1]);
+    ok("a declined request tells the guest why", (await as(guest2, `select * from public.my_bookings()`)).rows.some((b) => b.id === d1 && b.status === "declined" && b.decline_reason === "Private event that night"));
+    await db.query(`update public.reservations set booked_by = null where id = $1`, [d1]);
+    ok("a deleted account's booking loses its name at once", (await db.query(`select name from public.reservations where id = $1`, [d1])).rows[0].name === "Party of 2");
+
+    // The queue from the phone.
+    const w1 = randomUUID(), w2 = randomUUID();
+    ok("a guest joins the queue from the page: first in line", (await as(guest, `select public.join_queue($1,$2,2) p`, [w1, slug])).rows[0].p === 1);
+    ok("…joining again keeps their place, not a second one", (await as(guest, `select public.join_queue($1,$2,2) p`, [randomUUID(), slug])).rows[0].p === 1);
+    await db.query(`update public.waitlist set created_at = created_at - interval '1 minute' where id = $1`, [w1]);
+    ok("a second guest is second", (await as(guest2, `select public.join_queue($1,$2,3) p`, [w2, slug])).rows[0].p === 2);
+    ok("staff can't add someone to the queue in a guest's name", await refused(() => as(hostess, `insert into public.waitlist (id, venue_id, name, party, joined_by) values ($1,$2,'Ravi',2,$3)`, [randomUUID(), place, guest2])));
+    await as(hostess, `update public.waitlist set status = 'ready' where id = $1`, [w1]);
+    const q = (await as(guest, `select * from public.my_queue()`)).rows;
+    ok("the host marks them ready; their phone says so", q.length === 1 && q[0].status === "ready" && q[0].ready_at !== null);
+    ok("…and the guest behind moves up to first", (await as(guest2, `select * from public.my_queue()`)).rows[0].place === 1);
+
+    // A quiet word after.
+    ok("someone who wasn't there can't leave a word", await refused(() => as(guest2, `select public.leave_feedback($1,$2,'not_great','meh',false)`, [randomUUID(), slug])));
+    const vb = randomUUID();
+    await as(guest, `select public.request_booking($1,$2,now() + interval '30 minutes',2,null,null)`, [vb, slug]);
+    await as(hostess, `select public.answer_booking($1,true,null)`, [vb]);
+    ok("after a booking, the place asks how it went", (await as(guest, `select * from public.feedback_due()`)).rows.some((r) => r.slug === slug));
+    const fb = randomUUID();
+    await as(guest, `select public.leave_feedback($1,$2,'loved','The window table was perfect',false)`, [fb, slug]);
+    ok("…once a day per place", await refused(() => as(guest, `select public.leave_feedback($1,$2,'good',null,false)`, [randomUUID(), slug])));
+    const inbox = (await as(owner, `select * from public.venue_feedback_list($1, 30)`, [place])).rows;
+    ok("the place reads it — anonymous, as the guest chose", inbox.length === 1 && inbox[0].feeling === "loved" && inbox[0].from_name === null && !("author" in inbox[0]));
+    ok("…the kitchen can't read feedback", await refused(() => as(cook, `select * from public.venue_feedback_list($1, 30)`, [place])));
+    ok("…and nobody reads the table directly, not even the owner", (await as(owner, `select count(*)::int n from public.venue_feedback where venue_id = $1`, [place])).rows[0].n === 0);
+    await as(owner, `select public.reply_feedback($1,'Thank you — see you on the roof!')`, [fb]);
+    ok("the place replies; the guest sees the reply", (await as(guest, `select * from public.my_feedback()`)).rows.some((f) => f.id === fb && f.reply === "Thank you — see you on the roof!"));
+    ok("a word after pings the place's live line", (await db.query(`select count(*)::int n from public.venue_signals where venue_id = $1 and topic = 'feedback'`, [place])).rows[0].n === 1);
+    ok("…and earns nothing: no spark, no perk for writing it", (await db.query(`select count(*)::int n from public.point_events where subject_user_id = $1 and created_at > now() - interval '1 minute'`, [guest])).rows[0].n === 0);
+  }
 } catch (e) {
   console.log(`\n!! harness crashed: ${e.message}`);
   fails.push(`harness: ${e.message}`);

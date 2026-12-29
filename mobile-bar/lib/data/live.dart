@@ -72,6 +72,7 @@ class Live with WidgetsBindingObserver {
     if (t.contains('door')) doorRev.bump();
     if (t.contains('menu')) menuRev.bump();
     if (t.contains('bookings')) bookingsRev.bump();
+    if (t.contains('feedback')) feedbackRev.bump();
   }
 
   @override

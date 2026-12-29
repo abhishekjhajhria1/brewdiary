@@ -61,7 +61,9 @@ abstract class Backend {
     String? region,
   });
   /// [capacity] 0 clears it. [ordersDirect] / [ordersAnon]: how phone orders come in (059).
-  Future<void> updateVenue(String venueId, {String? name, String? city, List<int>? quietNights, String? geohash, bool? servesAlcohol, bool? areaShare, bool? tableService, int? capacity, bool? ordersDirect, bool? ordersAnon});
+  /// The page guests see (061): [about] '' clears it, [priceBand] 0 clears it, [hours] {}
+  /// clears them; [bookingsOpen] / [bookingsAuto] / [bookingMaxParty] / [queueOpen].
+  Future<void> updateVenue(String venueId, {String? name, String? city, List<int>? quietNights, String? geohash, bool? servesAlcohol, bool? areaShare, bool? tableService, int? capacity, bool? ordersDirect, bool? ordersAnon, String? about, int? priceBand, List<String>? highlights, Map<int, (String, String)>? hours, bool? bookingsOpen, bool? bookingsAuto, int? bookingMaxParty, bool? queueOpen});
   Future<void> deleteVenue(String venueId);
 
   Future<VerificationRequest?> verification(String venueId);
@@ -312,6 +314,14 @@ abstract class Backend {
   Future<List<Booking>> bookings(String venueId, DateTime from, DateTime to);
   Future<void> saveBooking(String venueId, Booking b, {bool isNew = false});
   Future<void> setBookingStatus(String bookingId, String status, {String? tabId});
+
+  // ── going out (061) ───────────────────────────────────────────────────────
+  /// Answer a booking a guest asked for in the app: yes, or no with a reason they see.
+  Future<void> answerBooking(String bookingId, bool yes, {String? reason});
+
+  /// The quiet words guests left after a visit, newest first (guests.card roles).
+  Future<List<GuestFeedback>> feedback(String venueId, {int days = 30});
+  Future<void> replyFeedback(String feedbackId, String text);
 
   // ── the door (052): counts, never people ──────────────────────────────────
   Future<DoorCount> doorCount(String venueId);

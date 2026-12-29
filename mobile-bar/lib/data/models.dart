@@ -64,6 +64,19 @@ class Venue {
   final bool verified;
   final StaffRole myRole;
 
+  // The page guests see (061): a directory entry, never an offer.
+  final String? about;
+  /// 1–4: ₹ to ₹₹₹₹ for two. Null: not shown.
+  final int? priceBand;
+  final List<String> highlights;
+  /// ISO weekday (1 = Monday … 7 = Sunday) → (open, close) as "HH:MM", local time. A close
+  /// at or before the open runs past midnight.
+  final Map<int, (String, String)> hours;
+  final bool bookingsOpen;
+  final bool bookingsAuto;
+  final int bookingMaxParty;
+  final bool queueOpen;
+
   const Venue({
     required this.id,
     required this.name,
@@ -85,7 +98,28 @@ class Venue {
     this.ordersAnon = false,
     this.verified = false,
     this.myRole = StaffRole.bartender,
+    this.about,
+    this.priceBand,
+    this.highlights = const [],
+    this.hours = const {},
+    this.bookingsOpen = false,
+    this.bookingsAuto = false,
+    this.bookingMaxParty = 8,
+    this.queueOpen = false,
   });
+
+  static Map<int, (String, String)> _hours(Object? raw) {
+    if (raw is! Map) return const {};
+    final out = <int, (String, String)>{};
+    raw.forEach((k, v) {
+      final d = int.tryParse('$k');
+      if (d != null && d >= 1 && d <= 7 && v is List && v.length == 2) out[d] = ('${v[0]}', '${v[1]}');
+    });
+    return out;
+  }
+
+  static Map<String, List<String>>? hoursJson(Map<int, (String, String)> h) =>
+      h.isEmpty ? null : {for (final e in h.entries) '${e.key}': [e.value.$1, e.value.$2]};
 
   factory Venue.fromRow(Map<String, dynamic> v, StaffRole role) => Venue(
         id: v['id'] as String,
@@ -108,6 +142,14 @@ class Venue {
         ordersAnon: v['orders_anon'] == true,
         verified: v['verified'] == true,
         myRole: role,
+        about: v['about'] as String?,
+        priceBand: (v['price_band'] as num?)?.toInt(),
+        highlights: ((v['highlights'] as List?) ?? const []).map((x) => '$x').toList(),
+        hours: _hours(v['hours']),
+        bookingsOpen: v['bookings_open'] == true,
+        bookingsAuto: v['bookings_auto'] == true,
+        bookingMaxParty: (v['booking_max_party'] as num?)?.toInt() ?? 8,
+        queueOpen: v['queue_open'] == true,
       );
 
   /// The row [Venue.fromRow] reads, so the venue list can be kept on the device and
@@ -132,6 +174,14 @@ class Venue {
         'orders_paused': ordersPaused,
         'orders_anon': ordersAnon,
         'verified': verified,
+        'about': about,
+        'price_band': priceBand,
+        'highlights': highlights,
+        'hours': hoursJson(hours),
+        'bookings_open': bookingsOpen,
+        'bookings_auto': bookingsAuto,
+        'booking_max_party': bookingMaxParty,
+        'queue_open': queueOpen,
       };
 
   LegalClass get legal => legalClass(kind, servesAlcohol: servesAlcohol);
@@ -141,7 +191,7 @@ class Venue {
   PhoneOrders get phoneOrders => !tableService ? PhoneOrders.off : (ordersDirect ? PhoneOrders.direct : PhoneOrders.confirm);
 
   /// [capacity] 0 clears it.
-  Venue copyWith({String? name, String? city, List<int>? quietNights, String? geohash, bool? servesAlcohol, bool? areaShare, bool? tableService, int? capacity, bool? ordersDirect, bool? ordersPaused, bool? ordersAnon, bool? verified}) => Venue(
+  Venue copyWith({String? name, String? city, List<int>? quietNights, String? geohash, bool? servesAlcohol, bool? areaShare, bool? tableService, int? capacity, bool? ordersDirect, bool? ordersPaused, bool? ordersAnon, bool? verified, String? about, int? priceBand, List<String>? highlights, Map<int, (String, String)>? hours, bool? bookingsOpen, bool? bookingsAuto, int? bookingMaxParty, bool? queueOpen}) => Venue(
         id: id,
         name: name ?? this.name,
         slug: slug,
@@ -162,6 +212,14 @@ class Venue {
         ordersAnon: ordersAnon ?? this.ordersAnon,
         verified: verified ?? this.verified,
         myRole: myRole,
+        about: about == null ? this.about : (about.trim().isEmpty ? null : about.trim()),
+        priceBand: priceBand == null ? this.priceBand : (priceBand > 0 ? priceBand : null),
+        highlights: highlights ?? this.highlights,
+        hours: hours ?? this.hours,
+        bookingsOpen: bookingsOpen ?? this.bookingsOpen,
+        bookingsAuto: bookingsAuto ?? this.bookingsAuto,
+        bookingMaxParty: bookingMaxParty ?? this.bookingMaxParty,
+        queueOpen: queueOpen ?? this.queueOpen,
       );
 }
 
@@ -1431,10 +1489,41 @@ class WaitParty {
   final int party;
   final int? quotedMin;
   final String? note;
-  final String status; // waiting | seated | left
+  final String status; // waiting | ready | seated | left
   final DateTime createdAt;
-  const WaitParty({required this.id, required this.name, required this.party, this.quotedMin, this.note, this.status = 'waiting', required this.createdAt});
+
+  /// Joined from their own phone, on the place's page (061): they see their place in
+  /// line, and "Ready" tells their phone.
+  final bool fromPhone;
+  final DateTime? readyAt;
+  const WaitParty({required this.id, required this.name, required this.party, this.quotedMin, this.note, this.status = 'waiting', required this.createdAt, this.fromPhone = false, this.readyAt});
 }
+
+/// A quiet word after a visit (061): private to this place, anonymous unless the guest
+/// chose to give their name. Never public, never rewarded.
+class GuestFeedback {
+  final String id;
+  final String feeling; // loved | good | okay | not_great
+  final String? note;
+  final String? fromName;
+  final String? reply;
+  final DateTime? repliedAt;
+  final DateTime createdAt;
+  const GuestFeedback({required this.id, required this.feeling, this.note, this.fromName, this.reply, this.repliedAt, required this.createdAt});
+
+  factory GuestFeedback.fromRow(Map<String, dynamic> r) => GuestFeedback(
+        id: r['id'] as String,
+        feeling: r['feeling'] as String,
+        note: r['note'] as String?,
+        fromName: r['from_name'] as String?,
+        reply: r['reply'] as String?,
+        repliedAt: r['replied_at'] == null ? null : DateTime.parse(r['replied_at'] as String).toLocal(),
+        createdAt: DateTime.parse(r['created_at'] as String).toLocal(),
+      );
+}
+
+/// The four feelings, in the words staff see.
+const feelingWord = {'loved': 'Loved it', 'good': 'Good', 'okay': 'Okay', 'not_great': 'Not great'};
 
 /// Tonight at the door (door_count()): counts, never people.
 class DoorCount {
@@ -1630,12 +1719,20 @@ class Booking {
   final String? tableId;
   final String? phone;
   final String? note;
-  final String status; // booked | arrived | seated | no_show | cancelled
+  final String status; // requested | booked | arrived | seated | no_show | cancelled | declined
   final String? tabId;
-  const Booking({required this.id, required this.name, required this.party, required this.startsAt, this.minutes = 90, this.tableId, this.phone, this.note, this.status = 'booked', this.tabId});
+
+  /// Booked by the guest in the brewdiary app (061), with an occasion if they gave one.
+  final bool fromApp;
+  final String? occasion;
+  final String? declineReason;
+  const Booking({required this.id, required this.name, required this.party, required this.startsAt, this.minutes = 90, this.tableId, this.phone, this.note, this.status = 'booked', this.tabId, this.fromApp = false, this.occasion, this.declineReason});
 
   DateTime get endsAt => startsAt.add(Duration(minutes: minutes));
   bool get live => status == 'booked' || status == 'arrived';
+
+  /// Asked for from the app and waiting for this place's yes or no.
+  bool get asking => status == 'requested';
 
   Booking copyWith({String? status, String? tabId, String? tableId}) => Booking(
         id: id,
@@ -1648,6 +1745,9 @@ class Booking {
         note: note,
         status: status ?? this.status,
         tabId: tabId ?? this.tabId,
+        fromApp: fromApp,
+        occasion: occasion,
+        declineReason: declineReason,
       );
 
   factory Booking.fromRow(Map<String, dynamic> r) => Booking(
@@ -1661,5 +1761,26 @@ class Booking {
         note: r['note'] as String?,
         status: (r['status'] as String?) ?? 'booked',
         tabId: r['tab_id'] as String?,
+        fromApp: r['source'] == 'app',
+        occasion: r['occasion'] as String?,
+        declineReason: r['decline_reason'] as String?,
       );
 }
+
+/// What an occasion reads as on a booking.
+const occasionWord = {'birthday': 'Birthday', 'anniversary': 'Anniversary', 'date': 'Date night', 'work': 'Work', 'celebration': 'Celebrating'};
+
+/// The highlights a place's page can show (061's fixed list), in staff's words.
+const highlightWord = {
+  'live_music': 'Live music',
+  'rooftop': 'Rooftop',
+  'outdoor': 'Outdoor seating',
+  'sports': 'Sports on screen',
+  'pure_veg': 'Pure veg',
+  'step_free': 'Step-free',
+  'parking': 'Parking',
+  'family': 'Family friendly',
+  'quiet': 'Quiet',
+  'dance_floor': 'Dance floor',
+  'late': 'Open late',
+};

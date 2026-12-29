@@ -16,8 +16,10 @@ import '../widgets/common.dart';
 import '../widgets/page.dart';
 import 'cash_screen.dart';
 import 'excise_screen.dart';
+import 'feedback_screen.dart';
 import 'floor_setup_screen.dart';
 import 'log_book_screen.dart';
+import 'page_setup_screen.dart';
 import 'payroll_screen.dart';
 import 'perks_screen.dart';
 import 'rota_screen.dart';
@@ -79,6 +81,12 @@ class MoreScreen extends StatelessWidget {
           if (venue.kind == VenueKind.store && s.can(Cap.reports))
             GroupTile(icon: Ph.receipt, title: 'Excise register', subtitle: 'Opening, in, sold, closing — as CSV', chevron: true, onTap: () => push(ExciseScreen(venue: venue))),
           if (s.can(Cap.editPerks)) GroupTile(icon: Ph.gift, title: 'Loyalty card', subtitle: 'Reward tiers and quiet nights', chevron: true, onTap: () => push(PerksScreen(venue: venue))),
+          // Going out (061): the page guests find, bookings and the queue from their phones,
+          // and what they told you after.
+          if (s.can(Cap.editSettings))
+            GroupTile(icon: Ph.storefront, title: 'Your page', subtitle: 'About, price, highlights, hours — and bookings and the queue from guests\' phones', chevron: true, onTap: () => push(PageSetupScreen(venue: venue))),
+          if (s.can(Cap.guestCard))
+            GroupTile(icon: Ph.chatCircle, title: 'Guest feedback', subtitle: 'What guests told you after a visit — privately', chevron: true, onTap: () => push(FeedbackScreen(venue: venue))),
           if (s.can(Cap.editSettings) || s.can(Cap.requestVerification))
             GroupTile(icon: Ph.slidersHorizontal, title: 'Setup', subtitle: venue.verified ? 'Details, location' : 'Details, location, verification', chevron: true, onTap: () => push(SetupScreen(venue: venue))),
         ]),

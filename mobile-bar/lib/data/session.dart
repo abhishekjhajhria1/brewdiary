@@ -145,7 +145,8 @@ class Session extends ChangeNotifier with WidgetsBindingObserver {
         // pause, capacity…) repaints, here and on the other phones at the next check.
         for (final v in venues)
           '${v.id}:${v.myRole.db}:${v.name}:${v.verified}:${v.city}:${v.servesAlcohol}:${v.geohash}:${v.quietNights.join(',')}:${v.areaShare}:'
-              '${v.tableService}:${v.capacity}:${v.ordersDirect}:${v.ordersPaused}:${v.ordersAnon}',
+              '${v.tableService}:${v.capacity}:${v.ordersDirect}:${v.ordersPaused}:${v.ordersAnon}:'
+              '${v.bookingsOpen}:${v.bookingsAuto}:${v.bookingMaxParty}:${v.queueOpen}:${v.priceBand}:${v.highlights.join(',')}:${v.about}:${Venue.hoursJson(v.hours)}',
         for (final a in access) '${a.venueId}:${a.status.db}:${a.lockReason}:${a.reportTo}',
         for (final e in enrolments) '${e.id}:${e.triesLeft}',
       ].join('|');

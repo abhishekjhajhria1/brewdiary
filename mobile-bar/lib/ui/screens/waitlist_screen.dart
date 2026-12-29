@@ -41,15 +41,19 @@ class WaitlistScreen extends StatelessWidget {
               retry: true,
               builder: (context, list, loading) {
                 if (list == null) return const Skeleton(height: 160);
-                final waiting = list.where((p) => p.status == 'waiting').toList();
-                if (waiting.isEmpty) return const EmptyNote('Nobody waiting.');
+                final waiting = list.where((p) => p.status == 'waiting' || p.status == 'ready').toList();
+                if (waiting.isEmpty) return EmptyNote(venue.queueOpen ? 'Nobody waiting. Guests can join from your page while you have a wait.' : 'Nobody waiting.');
                 return Group(children: [
                   for (final p in waiting)
                     GroupTile(
+                      icon: p.fromPhone ? Ph.deviceMobile : null,
                       title: '${p.name} · ${p.party}',
-                      subtitle: _waited(p),
+                      subtitle: p.status == 'ready' ? 'told they\'re ready${p.readyAt == null ? '' : ' · ${DateTime.now().difference(p.readyAt!).inMinutes}m ago'}' : '${_waited(p)}${p.fromPhone ? ' · joined from their phone' : ''}',
                       trailing: can
                           ? Row(mainAxisSize: MainAxisSize.min, children: [
+                              // A guest in line on their phone hears "your table is ready" (061).
+                              if (p.fromPhone && p.status == 'waiting')
+                                TextAction('Ready', accent: true, onTap: () => runAction(context, () => Backend.i.setWaitStatus(p.id, 'ready'), done: 'Their phone says their table is ready.')),
                               AccentPill('Seat', onTap: () => runAction(context, () => Backend.i.setWaitStatus(p.id, 'seated'), done: '${p.name} seated — open their table on the floor.')),
                               IconBtn(Ph.x, tooltip: '${p.name} left', onTap: () => runAction(context, () => Backend.i.setWaitStatus(p.id, 'left'))),
                             ])
