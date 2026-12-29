@@ -5,6 +5,8 @@ import '../logic/staff.dart';
 import '../logic/venue_kinds.dart';
 
 export '../logic/staff.dart' show StaffStatus, ClaimError;
+// The page's fixed lists (061) in words — one copy, shared with the guest app.
+export 'package:brewdiary_core/going_out.dart' show feelingWord, occasionWord, highlightWord;
 
 double _num(Object? v, [double fallback = 0]) => switch (v) {
       num n => n.toDouble(),
@@ -1522,9 +1524,6 @@ class GuestFeedback {
       );
 }
 
-/// The four feelings, in the words staff see.
-const feelingWord = {'loved': 'Loved it', 'good': 'Good', 'okay': 'Okay', 'not_great': 'Not great'};
-
 /// Tonight at the door (door_count()): counts, never people.
 class DoorCount {
   final int inside;
@@ -1766,21 +1765,3 @@ class Booking {
         declineReason: r['decline_reason'] as String?,
       );
 }
-
-/// What an occasion reads as on a booking.
-const occasionWord = {'birthday': 'Birthday', 'anniversary': 'Anniversary', 'date': 'Date night', 'work': 'Work', 'celebration': 'Celebrating'};
-
-/// The highlights a place's page can show (061's fixed list), in staff's words.
-const highlightWord = {
-  'live_music': 'Live music',
-  'rooftop': 'Rooftop',
-  'outdoor': 'Outdoor seating',
-  'sports': 'Sports on screen',
-  'pure_veg': 'Pure veg',
-  'step_free': 'Step-free',
-  'parking': 'Parking',
-  'family': 'Family friendly',
-  'quiet': 'Quiet',
-  'dance_floor': 'Dance floor',
-  'late': 'Open late',
-};

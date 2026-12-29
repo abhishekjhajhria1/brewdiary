@@ -228,9 +228,10 @@ begin
 end; $$;
 
 create or replace function public.my_bookings()
-returns table (id uuid, venue text, slug text, starts_at timestamptz, party int, status text, occasion text, note text, decline_reason text)
+returns table (id uuid, venue text, slug text, country text, starts_at timestamptz, party int, status text, occasion text, note text, decline_reason text)
 language sql stable security definer set search_path = public as $$
-  select r.id, v.name, v.slug, r.starts_at, r.party, r.status, r.occasion, r.note, r.decline_reason
+  -- The place's country, so the phone shows the time on the place's clock.
+  select r.id, v.name, v.slug, v.country, r.starts_at, r.party, r.status, r.occasion, r.note, r.decline_reason
   from public.reservations r
   join public.venues v on v.id = r.venue_id
   where r.booked_by = auth.uid() and r.starts_at > now() - interval '30 days'

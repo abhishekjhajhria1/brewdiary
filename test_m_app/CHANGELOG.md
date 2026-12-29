@@ -3,6 +3,24 @@
 What changed in `test_m_app/`, newest first, and the goal behind each change. The plan for what comes
 next is [`IMPROVEMENTS.md`](IMPROVEMENTS.md).
 
+## 29 December 2026 (later) — going out
+
+What people open District or Dineout for, the brewdiary way (`docs/19`, migration 061):
+
+- **A place's page** (Discover → *On brewdiary* → a place): open now or when it opens — on the place's
+  own clock — a price band, highlights, the week's hours, the menu and directions. A listing, never an
+  offer.
+- **Book a table**: only days and times the place keeps, up to its largest party, an occasion and a
+  note if you like. The place confirms (or confirms automatically); it sees your display name, never
+  your number.
+- **Join the queue** from the page; the calendar shows your place and glows, buzzes and says so when
+  your table is ready.
+- **A word after**: "How was it?" on the calendar after a visit — four choices and a note, private to
+  the place, anonymous unless you say, never rewarded. Replies show in *Going out*.
+- **Going out** (from Discover, or the calendar card): your tables with *Cancel*, the queue with
+  *Leave*, earlier bookings, and what you told places.
+- The hours, the place's clock and bookable times are shared rules in `brewdiary_core/going_out.dart`.
+
 ## 29 December 2026 — never lose a drink, open instantly, one look with the venue app
 
 - **The outbox** (`lib/data/outbox.dart`): signed in, every add, edit and removal is kept on the phone

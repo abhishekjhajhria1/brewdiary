@@ -17,6 +17,24 @@ The goals every change is held to:
 
 ---
 
+## 29 December 2026 (later) — going out: your page, tables from the app, the queue, a word after
+
+**Goal:** what a place gets from District or Dineout — found, booked, a shorter line at the door, and
+knowing how the night went — without deals, public ratings or bought reviews (`docs/19`).
+
+- **Your page** (More → *Your page*, `page_setup_screen.dart`): about, price band, highlights from a
+  fixed list, hours per day, and switches for bookings (confirm each, or automatically; the largest
+  party) and the phone queue. All off until switched on.
+- **Asking to book** (Bookings): requests from the app with the guest's display name, party, occasion
+  and note — *Confirm*, or *Can't do it* with a reason the guest sees.
+- **The queue from phones** (Waitlist): phone joiners are marked; *Ready* tells their phone.
+- **Guest feedback** (More → *Guest feedback*, `feedback_screen.dart`): a count per feeling, each word,
+  a name only where the guest gave it, and *Reply*. Arrives live (a `feedback` signal, 060).
+- The page's word lists (highlights, occasions, feelings) now live once in `brewdiary_core`, shared
+  with the guest app.
+- Database: `supabase/061_going_out.sql`; `db:audit` checks its shape and rules, `db:verify` plays it
+  (scene 30).
+
 ## 29 December 2026 — live tickets, one look with the guest app, quicker everywhere
 
 **Goal:** an order from a table reaches the bar in about a second, the app opens even with no signal,

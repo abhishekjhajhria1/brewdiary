@@ -23,6 +23,7 @@ import 'package:brewdiary/data/circles.dart';
 import 'package:brewdiary/data/entries.dart';
 import 'package:brewdiary/data/export.dart';
 import 'package:brewdiary/data/friends.dart';
+import 'package:brewdiary/data/going_out.dart';
 import 'package:brewdiary/data/parties.dart';
 import 'package:brewdiary/data/menus.dart';
 import 'package:brewdiary/data/plans.dart';
@@ -460,6 +461,75 @@ void main() {
     expect(shelf?.venueName, 'Cellar Door');
     expect(shelf!.items.map((i) => i.title), ['Amrut Single Malt'], reason: 'only what\'s in stock');
     expect((shelf.items.single.price, shelf.items.single.mrp, shelf.items.single.alcohol), (3200.0, 3400.0, true));
+  });
+
+  // ── going out (061): a place's page, a table, the queue, a word after ─────
+  liveTest('a place\'s page: a listing anyone can read — never an offer', () async {
+    if (_dbUrl.isEmpty) return markTestSkipped('needs LIVE_DB_URL');
+    await _sql("update public.venues set about = 'Late dinners, a long bar', price_band = 2, highlights = array['late','live_music'], bookings_open = true, booking_max_party = 6, queue_open = true where id = '$venueId'");
+    await _signIn(arjun);
+    final page = await GoingOutApi.page(slug);
+    expect(page?.name, 'The Amber Room');
+    expect((page!.about, page.priceBand), ('Late dinners, a long bar', 2));
+    expect(page.highlights, ['late', 'live_music']);
+    expect((page.bookingsOpen, page.queueOpen, page.bookingMaxParty, page.hasMenu), (true, true, 6, true));
+    expect(await GoingOutApi.page('no-such-place-${_stamp()}'), isNull);
+  });
+
+  liveTest('a table from the app: asked, confirmed by the place, on the calendar, then cancelled', () async {
+    if (_dbUrl.isEmpty) return markTestSkipped('needs LIVE_DB_URL');
+    await _signIn(arjun);
+    final id = newId();
+    final at = DateTime.now().toUtc().add(const Duration(days: 1));
+    expect(await GoingOutApi.book(id: id, slug: slug, at: at, people: 3, occasion: 'birthday', note: 'by the window'), 'requested');
+    expect(await GoingOutApi.book(id: id, slug: slug, at: at, people: 3), 'requested', reason: 'a retry on a bad signal never books twice');
+    expect(await _sql("select name || ' ' || party || ' ' || source || ' ' || coalesce(phone, '-') from public.reservations where id = '$id'"), 'Arjun 3 app -',
+        reason: 'the guest\'s display name — never a phone number');
+    await expectLater(GoingOutApi.book(id: newId(), slug: slug, at: at.add(const Duration(days: 1)), people: 9), throwsA(isA<PostgrestException>()));
+
+    await _sql("update public.reservations set status = 'booked', answered_at = now() where id = '$id'"); // the host confirms
+    final mine = await GoingOutApi.bookings();
+    final b = mine.firstWhere((x) => x.id == id);
+    expect((b.status, b.occasion, b.country, b.venue), ('booked', 'birthday', 'IN', 'The Amber Room'));
+    final glance = await GoingOutGlance.load();
+    expect(glance.next?.id, id, reason: 'tomorrow\'s table shows on the calendar');
+
+    await GoingOutApi.cancel(id);
+    expect(await _sql("select status from public.reservations where id = '$id'"), 'cancelled');
+  });
+
+  liveTest('the queue from the phone: your place, the host says ready, you leave', () async {
+    if (_dbUrl.isEmpty) return markTestSkipped('needs LIVE_DB_URL');
+    await _signIn(arjun);
+    final id = newId();
+    expect(await GoingOutApi.joinQueue(id: id, slug: slug, people: 2), 1);
+    expect(await GoingOutApi.joinQueue(id: newId(), slug: slug, people: 2), 1, reason: 'joining again keeps your place');
+    var q = await GoingOutApi.queue();
+    expect((q.single.status, q.single.place, q.single.venue), ('waiting', 1, 'The Amber Room'));
+    await _sql("update public.waitlist set status = 'ready' where id = '$id'"); // the host is ready
+    q = await GoingOutApi.queue();
+    expect(q.single.ready, isTrue);
+    expect(q.single.readyAt, isNotNull);
+    expect((await GoingOutGlance.load()).queue?.ready, isTrue);
+    await GoingOutApi.leaveQueue(id);
+    expect(await GoingOutApi.queue(), isEmpty);
+  });
+
+  liveTest('a word after: only after you\'ve been, once a day, anonymous unless you say — and the reply comes back', () async {
+    if (_dbUrl.isEmpty) return markTestSkipped('needs LIVE_DB_URL');
+    await _signIn(arjun); // ordered from the table earlier, so they've been
+    expect((await GoingOutApi.feedbackDue()).map((d) => d.slug), contains(slug));
+    final id = newId();
+    await GoingOutApi.leaveFeedback(id: id, slug: slug, feeling: 'good', note: 'Kokum cooler was spot on');
+    await expectLater(GoingOutApi.leaveFeedback(id: newId(), slug: slug, feeling: 'loved'), throwsA(isA<PostgrestException>()));
+    expect(await _sql("select feeling || ' ' || named from public.venue_feedback where id = '$id'"), 'good false');
+    expect((await GoingOutApi.feedbackDue()).map((d) => d.slug), isNot(contains(slug)));
+    await _sql("update public.venue_feedback set reply = 'Thank you — come back soon', replied_at = now() where id = '$id'");
+    final mine = await GoingOutApi.feedback();
+    expect((mine.first.venue, mine.first.reply, mine.first.named), ('The Amber Room', 'Thank you — come back soon', false));
+    // Mira has never been: she can't leave one.
+    await _signIn(mira);
+    await expectLater(GoingOutApi.leaveFeedback(id: newId(), slug: slug, feeling: 'not_great'), throwsA(isA<PostgrestException>()));
   });
 
   liveTest('export everything: the diary, friends, circles, parties, plans, Split', () async {

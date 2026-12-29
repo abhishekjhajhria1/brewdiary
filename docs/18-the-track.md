@@ -141,6 +141,9 @@ and the guest are in the same night, live — with the guest in control of what'
       the current 15-second polling kept as the fallback. *(29 Dec, migration 060: the venue app hears a
       per-venue signal — never data — and re-reads; polling drops to once a minute while live. The
       guest's "your number is ready" still polls.)*
+- [x] **Going out** (M11.8 / M17.8, migration 061): a place's page from Discover (a listing, never an
+      offer), booking a table from the app (the place confirms), joining the queue from the phone
+      ("your table is ready"), and a private word after a visit with the place's reply. `docs/19`.
 - [ ] **Push** (M5.6, M7.6): "your order was accepted", "food's ready" to the server, a table request to
       staff. Needs FCM (Android) and APNs (iOS) keys from the maintainer.
 - [ ] Guest-side parity on the website for each of the above (M17.10).

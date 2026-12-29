@@ -57,6 +57,15 @@ time — never data) over Supabase Realtime (`mobile-bar/lib/data/live.dart`) an
 own calls; polling stays as the fallback. A new service table that staff screens watch needs a
 `<table>_signal` trigger in the same migration (db:audit lists the ones it expects).
 
+**Going out (061).** A place's page (`venue_page()`), a table booked from the app (`request_booking()`,
+staff answer with `answer_booking()`), the queue from a phone (`join_queue()`), and a private word after
+a visit (`leave_feedback()`). The page is a **listing, never an offer** — no perk, discount or deal is
+ever on it. A booking carries the guest's display name, never a phone number. Feedback is private to the
+place, anonymous unless the guest says, only from someone who was there lately, and **earns nothing**;
+`venue_feedback` has RLS on and NO policies — the functions are the only door. Hours and "the place's
+clock" are twinned in SQL (`within_hours`, `venue_tz`) and `packages/brewdiary_core/lib/going_out.dart`.
+`docs/19`.
+
 **Unit tests and the schema checks still can't see the app talking to a server.** `live:local`
 (`scripts/live-local.sh`) can: it runs real Supabase (auth, API, storage, a mailbox for sign-in codes)
 plus the website, and `test_m_app/test/live` walks every guest flow with real accounts. It is what
@@ -77,12 +86,12 @@ alias → `./src/*` (e.g. `@/lib/derive`, `@/components/ui/Chip`).
 | `src/components/` | Feature-grouped UI: `calendar/`, `log/`, `you/`, `together/`, `discover/`, `bartender/`, `share/`, `onboarding/`, `venue/`, `kiosk/`, `profile/`, `ui/`. |
 | `src/lib/` | Framework-free logic — the "brains". See the table below. |
 | `public/` | Static assets: PWA `manifest.webmanifest`, `sw.js`, app icons. |
-| `supabase/` | App-database SQL (`schema.sql` + numbered migrations `002`–`060`). Run with `node scripts/db.mjs <file.sql>` — **the maintainer runs these, not the agent.** Each file is one implicit transaction: it lands whole or not at all. |
+| `supabase/` | App-database SQL (`schema.sql` + numbered migrations `002`–`061`). Run with `node scripts/db.mjs <file.sql>` — **the maintainer runs these, not the agent.** Each file is one implicit transaction: it lands whole or not at all. |
 | `ai-db/` | The **separate** AI database schema (pseudonymous Ninkasi corpus; deny-all RLS). |
 | `scripts/` | Dev/ops tooling: `db.mjs` (migration runner), `gen-icons.mjs`, `verify-venue.mjs` (the only path that approves a venue), `ninkasi/` (dataset export, trend sync, AI-DB verify). |
 | `tests/` | Vitest unit tests for `src/lib` (excluded from `next build`). |
 | `test_m_app/` | The **Flutter mobile user app** (Android + iOS) on the same Supabase backend. Its pure logic lives in `packages/brewdiary_core/` (shared with the venue app), a 1:1 port of `src/lib` with parity tests — change one, change both. See `test_m_app/README.md`; connecting it to the server, Ninkasi, email-code sign-in and the bar side: `docs/12-mobile-server-and-venues.md`. |
-| `packages/brewdiary_core/` | The pure-Dart logic both Flutter apps share (dates, derive, drinks, money, jurisdiction, menus), with the parity tests. `dart test` inside it. |
+| `packages/brewdiary_core/` | The pure-Dart logic both Flutter apps share (dates, derive, drinks, money, jurisdiction, menus, opening hours and bookable times), with the parity tests. `dart test` inside it. |
 | `packages/brewdiary_ui/` | **The one look both Flutter apps share**: liquid-glass tokens, type, icons, motion, the page scaffold, the floating tab bar and the shared widgets (Glass, sheets, Loader with remembered answers, DietMark, status tones, blur settings). Each app's `lib/ui/theme.dart`, `icons.dart`, `widgets/common.dart`, `motion.dart` and `page.dart` are one-line re-exports of it — change the look HERE, never in an app, so the two can't drift. `flutter test` inside it (contrast in both themes, press timing, sheet rebuilds). |
 | `mobile-bar/` | The **venue staff app** (Flutter; iOS + Android, phones + tablets) for bars, clubs, restaurants, cafés, liquor stores, sweet shops, bakeries and other shops — role-based. Same backend. No demo mode: without env it opens a "not connected" page; tests use an in-memory stand-in (`mobile-bar/test/support`). The build list and what's done: `mobile-bar/PLAN.md`. |
 | `docs/` | The beginner-proof handbook (committed — for every developer you hire). |

@@ -58,6 +58,10 @@ If you can read a recipe, you can read this.
 18. **[18 — The track](18-the-track.md)** — the one ordered list from here to a real night at a real
     venue: switch the server on, the privacy fixes, a diary that survives no signal, the guest and the
     venue meeting live, iPhone, the pilot. Each phase ends with a gate you can check by hand.
+19. **[19 — Going out: a place's page, a table, the queue, a word after](19-going-out.md)** — what
+    people use District or Dineout for, the brewdiary way: a place's page (a listing, never an offer),
+    booking a table from the app, joining the queue from your phone, and a private word to the place
+    after a visit. What we deliberately didn't copy (deals, public ratings, rewarded reviews), and why.
 
 ## The one-paragraph version
 brewdiary is a **drink diary**. You open it, tap tonight's date on a calendar, and jot down what you

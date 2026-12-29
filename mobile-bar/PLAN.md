@@ -482,11 +482,12 @@ That is the lawful version of the question (M12.6).
 - [x] **M11.1** DB: `reservations` (in-app or phone booking; party size, time, duration, area, table, notes; status booked / confirmed / arrived / seated / no-show / cancelled). *(058: `reservations`, without "confirmed" or areas yet; phone wiped after a day, name after 30.)*
 - [x] **M11.2** Host screen: today's bookings on a timeline, clashes, seat from a booking. *(058: Bookings screen (a list by night, clashes flagged), next booking on a free table, Seat them now.)*
 - [ ] **M11.3** Contact data (D9): in-app bookings use push; phone numbers live only on the booking and are deleted automatically.
-- [~] **M11.4** Waitlist: add, quoted wait, notify (push for app users; SMS/WhatsApp needs a provider), seat. *(Host waitlist: name or "party of 4", quote, seat, gone — forgets names within a day. Notify-by-push next.)*
+- [~] **M11.4** Waitlist: add, quoted wait, notify (push for app users; SMS/WhatsApp needs a provider), seat. *(Host waitlist: name or "party of 4", quote, seat, gone — forgets names within a day. 061: guests join from the place's page in the app; **Ready** tells their phone (the calendar card, polled while the app is open). Push when the app is closed is next.)*
 - [ ] **M11.5** Deposits and no-show fees: blocked on payments.
 - [~] **M11.6** Door: a live headcount against the licensed capacity; an ID-check tally (passed/refused counts only, with no photo, date of birth or ID number). *(052: the shared headcount, in/out and groups, amber at 90% and red at full, undo; the ID tally is next.)*
 - [ ] **M11.7** Events: tonight's room, venue-hosted plans (docs/12 §7.7), guest lists with host approval (007). A listing, never an offer.
-- [ ] **M11.8** Book from the user app (M17.8).
+- [x] **M11.8** Book from the user app (M17.8). *(061: an "Asking to book" list — Confirm, or Can't do it with a reason the guest sees; or the place lets bookings confirm themselves. The guest's display name, never a phone number; an occasion only if they gave one.)*
+- [x] **M11.9** Your page and guest feedback (061): about, a price band, highlights from a fixed list, hours, bookings and queue switches (More → Your page); a private, anonymous-unless-named word from guests who were there lately, with a reply (More → Guest feedback). Never public, never rewarded. `docs/19`.
 
 ### M12 — Manager: live board, reports, insights
 
@@ -554,7 +555,7 @@ That is the lawful version of the question (M12.6).
 - [x] **M17.5** Guest code / "my card" QR (M7.2).
 - [x] **M17.6** Table requests: call staff, bill please, water. *(Call staff, bill please, water — once however often it's tapped.)*
 - [ ] **M17.7** "My tab" (your own lines only), a receipts inbox with "add to diary", send a split to Split.
-- [ ] **M17.8** Book a table from the venue's page. Discover stays a directory, never an offer.
+- [x] **M17.8** Book a table from the venue's page. Discover stays a directory, never an offer. *(061: Discover → a place's page (hours on its own clock, price band, highlights) → Book a table / Join the queue; Going out lists tables, the queue and replies; the calendar shows the next table, "your table is ready" and "How was it?". Website page still to do.)*
 - [ ] **M17.9** Data rights: tabs, receipts, bookings, table links and taste shares in export and deletion (and fix 1.4 #6).
 - [ ] **M17.10** Parity: each guest-side feature on both the website and the Flutter app.
 

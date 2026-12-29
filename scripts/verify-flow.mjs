@@ -2363,6 +2363,7 @@ try {
     await as(hostess, `select public.answer_booking($1,true,null)`, [bid]);
     const mine = (await as(guest, `select * from public.my_bookings()`)).rows;
     ok("the host confirms; the guest sees it booked, with the occasion", mine.some((b) => b.id === bid && b.status === "booked" && b.occasion === "birthday"));
+    ok("…and the place's country, so the phone shows the time on the place's clock", mine.some((b) => b.id === bid && b.country === "IN"));
     ok("staff can't put a booking in a guest's name", await refused(() => as(owner, `insert into public.reservations (id, venue_id, name, party, starts_at, booked_by, source) values ($1,$2,'Asha',2,now() + interval '1 day',$3,'app')`, [randomUUID(), place, guest])));
     ok("…or change why they booked", await refused(() => as(owner, `update public.reservations set occasion = 'work' where id = $1`, [bid])));
     await as(guest, `select public.cancel_my_booking($1)`, [bid]);

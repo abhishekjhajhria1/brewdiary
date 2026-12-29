@@ -24,6 +24,7 @@ import '../widgets/page.dart';
 import '../widgets/game.dart';
 import '../widgets/passport.dart';
 import 'discover_screen.dart';
+import 'going_out_screen.dart';
 import 'guide_screen.dart';
 import 'morning_after.dart';
 import 'taste_card.dart';
@@ -151,6 +152,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       _PassportStrip(year: month ? _y : now.year, month0: month ? _m : null),
       const SizedBox(height: S.xxl),
       const _FirstSteps(),
+      const GoingOutCard(),
       if (morningAfterWorthOffering(now)) ...[
         Glass(
           onTap: () => showMorningAfter(context),
