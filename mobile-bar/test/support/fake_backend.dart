@@ -2759,6 +2759,18 @@ class FakeBackend implements Backend {
     return b;
   }
 
+  /// Tests: the guest taps "Running late" in their app (as running_late() would, 062).
+  void guestRunsLate(String bookingId, int minutes) {
+    for (final e in _bookings.entries) {
+      final i = e.value.indexWhere((b) => b.id == bookingId);
+      if (i < 0) continue;
+      final b = e.value[i];
+      e.value[i] = Booking(id: b.id, name: b.name, party: b.party, startsAt: b.startsAt, minutes: b.minutes, tableId: b.tableId, note: b.note, status: b.status, fromApp: b.fromApp, occasion: b.occasion, declineReason: b.declineReason, lateMin: minutes);
+      bookingsRev.bump();
+      return;
+    }
+  }
+
   WaitParty guestQueues(String venueId, {required String name, required int party}) {
     final p = WaitParty(id: newId(), name: name, party: party, createdAt: DateTime.now(), fromPhone: true);
     _wait.putIfAbsent(venueId, () => []).add(p);
@@ -2808,6 +2820,222 @@ class FakeBackend implements Backend {
       return;
     }
     throw const BackendError('No such feedback.');
+  }
+
+  // ── offers and cashback (062) ──
+  final Map<String, List<Offer>> _offers = {};
+  final List<({String id, String guest, String venue, double amount, String reason, DateTime expires})> _credits = [];
+  final Map<String, double> _spent = {}; // credit id → spent
+  final List<({String offer, String guest, DateTime at})> _offerUses = [];
+
+  /// Tests: how the law reads drink offers for a country (allow_alcohol_reward).
+  final Map<String, bool> offersCoverAlcohol = {'IN': true, 'GB': false};
+
+  /// Tests: credit a guest already has here (as an earlier cashback would have left).
+  void guestHasCredit(String venueId, double amount, {String guest = 'g-meera', Duration lasts = const Duration(days: 10)}) =>
+      _credits.add((id: newId(), guest: guest, venue: venueId, amount: amount, reason: 'cashback', expires: DateTime.now().add(lasts)));
+
+  /// Tests: the guest's live credit here.
+  double creditOf(String venueId, {String guest = 'g-meera'}) => _balance(guest, venueId);
+
+  double _balance(String guest, String vid) => _credits
+      .where((c) => c.guest == guest && c.venue == vid && c.expires.isAfter(DateTime.now()))
+      .fold<double>(0, (s, c) => s + (c.amount - (_spent[c.id] ?? 0)).clamp(0, double.infinity));
+
+  String? _guestOf(String? code) {
+    if (code == null || code.trim().isEmpty) return null;
+    if (code.trim().toUpperCase() != demoGuestCode) throw const BackendError('That card has run out — ask them to show it again.');
+    return 'g-meera';
+  }
+
+  List<BillLine> _billLines(String tabId, String vid) {
+    final menu = {for (final m in _menu[vid] ?? const <MenuItem>[]) m.id: m};
+    final v = _venue(vid);
+    return [
+      for (final l in (_lines[tabId] ?? const <OrderLine>[]).where((l) => l.status != 'void'))
+        (
+          amount: l.total,
+          alcohol: () {
+            final m = l.menuItemId == null ? null : menu[l.menuItemId];
+            if (m == null) return v.servesAlcohol;
+            return const {'beer', 'wine', 'cocktail', 'spirit'}.contains(m.kind) && !m.noAlcohol;
+          }(),
+        ),
+    ];
+  }
+
+  BillPreview _math(String tabId, {String? guest, String? offerId, double useCredit = 0}) {
+    final vid = _venueOfTab(tabId);
+    final v = _venue(vid);
+    Offer? o;
+    if (offerId != null) {
+      o = (_offers[vid] ?? const <Offer>[]).where((x) => x.id == offerId).firstOrNull;
+      if (o == null) return const BillPreview(subtotal: 0, due: 0, offerOk: false, why: 'that offer isn\'t this place\'s');
+    }
+    final alc = offersCoverAlcohol[v.country] ?? false;
+    final avail = guest == null ? 0.0 : _balance(guest, vid);
+    final m = billMath(lines: _billLines(tabId, vid), offer: o, alcoholCovered: alc, creditAvailable: avail, wantCredit: useCredit, at: DateTime.now(), country: v.country);
+    return BillPreview(
+      subtotal: m.subtotal,
+      covered: m.covered,
+      discount: m.discount,
+      creditAvailable: avail,
+      creditUsed: m.creditUsed,
+      due: m.due,
+      cashback: m.cashback,
+      offerOk: m.why == null,
+      why: m.why,
+      alcoholCovered: alc,
+      guestName: guest == null ? null : _people.firstWhere((p) => p.id == guest).name,
+      creditDays: o?.creditDays,
+    );
+  }
+
+  @override
+  Future<List<Offer>> offers(String venueId) async {
+    if (!roleCan(_venue(venueId).myRole, Cap.editPerks) && !roleCan(_venue(venueId).myRole, Cap.takePayment)) throw const BackendError('Your role here doesn\'t run offers.');
+    return [...(_offers[venueId] ?? const <Offer>[])];
+  }
+
+  @override
+  Future<String> saveOffer(String venueId, Offer offer) async {
+    _can(venueId, Cap.editPerks);
+    if (offer.title.trim().length < 3) throw const BackendError('Give it a short title — 3 letters at least.');
+    if (offer.value <= 0 || (offer.isPercent && offer.value > 100)) throw const BackendError('A percent from 1 to 100, or an amount above 0.');
+    final list = _offers.putIfAbsent(venueId, () => []);
+    final id = offer.id.isEmpty ? newId() : offer.id;
+    final i = list.indexWhere((x) => x.id == id);
+    if (i < 0 && offer.active && list.where((x) => x.active).length >= 10) throw const BackendError('Up to 10 offers at a time — switch one off first.');
+    final saved = Offer.fromJson({...offer.toJson(), 'id': id});
+    i < 0 ? list.add(saved) : list[i] = saved;
+    offersRev.bump();
+    return id;
+  }
+
+  @override
+  Future<void> setOfferActive(String offerId, bool on) async {
+    for (final e in _offers.entries) {
+      final i = e.value.indexWhere((o) => o.id == offerId);
+      if (i < 0) continue;
+      _can(e.key, Cap.editPerks);
+      e.value[i] = e.value[i].copyWith(active: on);
+      offersRev.bump();
+      return;
+    }
+    throw const BackendError('No such offer.');
+  }
+
+  @override
+  Future<List<OfferStat>> offerStats(String venueId, {int days = 30}) async {
+    _can(venueId, Cap.editPerks);
+    return [
+      for (final o in _offers[venueId] ?? const <Offer>[])
+        () {
+          final tabs = (_tabs[venueId] ?? const <ServiceTab>[]).where((t) => _tabOffer[t.id] == o.id).toList();
+          return OfferStat(
+            offerId: o.id,
+            title: o.title,
+            kind: o.kind,
+            active: o.active,
+            bills: tabs.length,
+            discount: tabs.fold(0, (s, t) => s + (_tabDiscount[t.id] ?? 0)),
+            cashback: tabs.fold(0, (s, t) => s + (_tabCashback[t.id] ?? 0)),
+            sales: tabs.fold(0, (s, t) => s + (t.subtotal ?? 0)),
+          );
+        }(),
+    ];
+  }
+
+  final Map<String, String> _tabOffer = {};
+  final Map<String, double> _tabDiscount = {};
+  final Map<String, double> _tabCashback = {};
+
+  @override
+  Future<CreditTotals> creditTotals(String venueId) async {
+    _can(venueId, Cap.editPerks);
+    final now = DateTime.now();
+    final here = _credits.where((c) => c.venue == venueId);
+    double left(String id, double amt) => (amt - (_spent[id] ?? 0)).clamp(0, double.infinity).toDouble();
+    return CreditTotals(
+      outstanding: here.where((c) => c.expires.isAfter(now)).fold(0, (s, c) => s + left(c.id, c.amount)),
+      given30: here.fold(0, (s, c) => s + c.amount),
+      spent30: here.fold(0, (s, c) => s + (_spent[c.id] ?? 0)),
+      expired30: here.where((c) => !c.expires.isAfter(now)).fold(0, (s, c) => s + left(c.id, c.amount)),
+    );
+  }
+
+  @override
+  Future<List<Offer>> billOffers(String tabId) async {
+    final vid = _venueOfTab(tabId);
+    _can(vid, Cap.takePayment);
+    final v = _venue(vid);
+    return [...(_offers[vid] ?? const <Offer>[]).where((o) => offerLive(o, DateTime.now(), v.country))];
+  }
+
+  @override
+  Future<BillPreview> billPreview(String tabId, {String? guestCode, String? offerId, double useCredit = 0}) async {
+    _can(_venueOfTab(tabId), Cap.takePayment);
+    return _math(tabId, guest: _guestOf(guestCode), offerId: offerId, useCredit: useCredit);
+  }
+
+  @override
+  Future<BillPreview> settleTab(String tabId, List<Map<String, Object>> payments, {double? tip, String? guestCode, String? offerId, double useCredit = 0}) async {
+    final vid = _venueOfTab(tabId);
+    _can(vid, Cap.takePayment);
+    final t = _tab(tabId);
+    if (t.status != 'open') throw BackendError('That tab is already ${t.status}.');
+    final guest = _guestOf(guestCode);
+    final o = offerId == null ? null : (_offers[vid] ?? const <Offer>[]).where((x) => x.id == offerId).firstOrNull;
+    if (o != null && o.isCashback && guest == null) throw const BackendError('Cashback goes to the guest\'s card — ask them to show it.');
+    if (useCredit > 0 && guest == null) throw const BackendError('Credit is on the guest\'s card — ask them to show it.');
+    if (guest != null && offerId != null && _offerUses.any((u) => u.offer == offerId && u.guest == guest && u.at.isAfter(DateTime.now().subtract(const Duration(hours: 20))))) {
+      throw const BackendError('They\'ve had this offer today already.');
+    }
+    final m = _math(tabId, guest: guest, offerId: offerId, useCredit: useCredit);
+    if (!m.offerOk) throw BackendError(m.why ?? 'That offer can\'t be used.');
+    if (useCredit > m.creditUsed + .005) throw BackendError('They have ${m.creditAvailable} in credit here.');
+    var need = m.creditUsed;
+    final mine = _credits.where((c) => c.guest == guest && c.venue == vid && c.expires.isAfter(DateTime.now())).toList()..sort((a, b) => a.expires.compareTo(b.expires));
+    for (final c in mine) {
+      if (need <= 0) break;
+      final left = c.amount - (_spent[c.id] ?? 0);
+      if (left <= 0) continue;
+      final take = left < need ? left : need;
+      _spent[c.id] = (_spent[c.id] ?? 0) + take;
+      need -= take;
+    }
+    DateTime? until;
+    if (m.cashback > 0 && guest != null && o != null) {
+      until = DateTime.now().add(Duration(days: o.creditDays));
+      _credits.add((id: newId(), guest: guest, venue: vid, amount: m.cashback, reason: 'cashback', expires: until));
+    }
+    if (guest != null && offerId != null) _offerUses.add((offer: offerId, guest: guest, at: DateTime.now()));
+    if (offerId != null) {
+      _tabOffer[tabId] = offerId;
+      _tabDiscount[tabId] = m.discount;
+      _tabCashback[tabId] = m.cashback;
+    }
+    _payments[tabId] = payments;
+    _closedAt[tabId] = DateTime.now();
+    _putTab(t.copyWith(status: 'closed', subtotal: m.subtotal, tip: tip));
+    floorRev.bump();
+    offersRev.bump();
+    return BillPreview(
+      subtotal: m.subtotal, covered: m.covered, discount: m.discount, creditAvailable: m.creditAvailable, creditUsed: m.creditUsed,
+      due: m.due, cashback: m.cashback, guestName: m.guestName, alcoholCovered: m.alcoholCovered, creditDays: m.creditDays, cashbackUntil: until,
+    );
+  }
+
+  @override
+  Future<DateTime> goodwillCredit(String venueId, String guestCode, double amount, {String? note, int days = 30}) async {
+    _can(venueId, Cap.editPerks);
+    final guest = _guestOf(guestCode);
+    if (guest == null) throw const BackendError('Type the code on their card.');
+    if (amount <= 0 || amount > 10000) throw const BackendError('Credit from 1 to 10,000.');
+    final until = DateTime.now().add(Duration(days: days));
+    _credits.add((id: newId(), guest: guest, venue: venueId, amount: amount, reason: 'goodwill', expires: until));
+    offersRev.bump();
+    return until;
   }
 
   @override

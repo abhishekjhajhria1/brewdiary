@@ -48,6 +48,9 @@ final notesRev = Rev(); // the shift's notes (058)
 final cashRev = Rev(); // the cash drawer (058)
 final bookingsRev = Rev(); // bookings (058)
 final feedbackRev = Rev(); // guests' quiet words after a visit (061)
+
+/// Offers and credit changed (062).
+final offersRev = Rev();
 final shiftRev = Rev();
 final rotaRev = Rev();
 

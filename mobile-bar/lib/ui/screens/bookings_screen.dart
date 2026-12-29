@@ -128,7 +128,7 @@ class _BookingTile extends StatelessWidget {
     final s = Session.instance;
     return Semantics(
       button: s.can(Cap.seatGuests),
-      label: '${timeWord(b.startsAt)}, ${b.name}, party of ${b.party}${table == null ? '' : ', table $table'}, ${bookingStatusWord[b.status]}',
+      label: '${timeWord(b.startsAt)}, ${b.name}, party of ${b.party}${table == null ? '' : ', table $table'}, ${bookingStatusWord[b.status]}${b.lateMin != null && b.live ? ', running ${b.lateMin} minutes late' : ''}',
       excludeSemantics: true,
       child: Pressable(
         enabled: s.can(Cap.seatGuests),
@@ -143,6 +143,8 @@ class _BookingTile extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${b.name} · ${b.party}', style: T.row(bd, color: b.live ? bd.ink : bd.faint)),
                 Text([table == null ? 'any table' : 'table $table', '${b.minutes} min', if (b.fromApp) 'from the app', if (b.occasion != null) occasionWord[b.occasion] ?? b.occasion!, if (b.note != null) b.note!].join(' · '), style: T.caption(bd)),
+                if (b.lateMin != null && b.live)
+                  Padding(padding: const EdgeInsets.only(top: 2), child: Text('Running ${b.lateMin} min late — told you from the app', style: T.sans(bd, size: 13, color: bd.tone(Tone.wait)))),
                 if (clash != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text('Double-booked with $clash on $table', style: T.sans(bd, size: 13, color: bd.accentText))),
               ]),
             ),

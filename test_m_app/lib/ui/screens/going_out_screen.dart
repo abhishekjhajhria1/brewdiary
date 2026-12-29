@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:brewdiary_core/date.dart';
 import 'package:brewdiary_core/going_out.dart';
 import 'package:brewdiary_core/money.dart';
+import 'package:brewdiary_core/offers.dart';
 
 import '../../data/auth.dart';
 import '../../data/base.dart';
@@ -24,6 +25,7 @@ import '../widgets/common.dart';
 import '../widgets/page.dart';
 import 'discover_screen.dart';
 import 'menu_screen.dart';
+import 'taste_card.dart' show showGuestCard;
 
 // ── a place's page ───────────────────────────────────────────────────────────
 class VenuePageScreen extends StatelessWidget {
@@ -111,6 +113,24 @@ class VenuePageView extends StatelessWidget {
           const SizedBox(height: S.m),
           Wrap(spacing: S.xs, runSpacing: S.xs, children: [for (final h in p.highlights) _Tag(highlightWord[h] ?? h)]),
         ],
+        if (p.offers.isNotEmpty) ...[
+          const SectionHeader('Offers', padding: EdgeInsets.only(top: S.l, bottom: S.s)),
+          Group(
+            footer: 'Staff take an offer off when you pay — show your guest card for cashback or credit.${p.offersCoverAlcohol ? '' : ' Here, offers cover food and soft drinks.'}',
+            children: [
+              for (final o in p.offers)
+                GroupTile(
+                  icon: o.isCashback ? Ph.wallet : Ph.tag,
+                  title: '${o.headline(p.currency)} · ${o.title}',
+                  subtitle: [
+                    o.details(p.currency, alcoholCovered: p.offersCoverAlcohol),
+                    if (o.liveNow == true) 'on now',
+                    if (o.terms != null) o.terms!,
+                  ].where((x) => x.isNotEmpty).join(' · '),
+                ),
+            ],
+          ),
+        ],
         const SizedBox(height: S.l),
         _MineHere(slug: p.slug),
         if (canBook || canQueue) ...[
@@ -156,7 +176,7 @@ class VenuePageView extends StatelessWidget {
         ],
         Padding(
           padding: const EdgeInsets.fromLTRB(S.xs, S.l, S.xs, 0),
-          child: Text('A listing, never an offer — brewdiary doesn\'t show deals or discounts.', style: T.caption(bd)),
+          child: Text('Offers are the place\'s own. Cashback lands as credit here, to spend by its date.', style: T.caption(bd)),
         ),
       ]),
     );
@@ -200,7 +220,7 @@ class _MineHere extends StatelessWidget {
         if (books.isEmpty && queue.isEmpty) return const SizedBox.shrink();
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (final q in queue) ...[QueueCard(queue: q, onLeave: () => _leave(context, q)), const SizedBox(height: S.s)],
-          for (final b in books) ...[BookingCard(booking: b, onCancel: () => _cancel(context, b)), const SizedBox(height: S.s)],
+          for (final b in books) ...[BookingCard(booking: b, onCancel: () => _cancel(context, b), onLate: () => showRunningLate(context, b)), const SizedBox(height: S.s)],
           const SizedBox(height: S.s),
         ]);
       },
@@ -599,21 +619,116 @@ class BookingCard extends StatelessWidget {
   final MyBooking booking;
   final VoidCallback? onTap;
   final VoidCallback? onCancel;
+
+  /// "Running late" — offered from 3 hours before the table until an hour after.
+  final VoidCallback? onLate;
   final DateTime? now;
-  const BookingCard({super.key, required this.booking, this.onTap, this.onCancel, this.now});
+  const BookingCard({super.key, required this.booking, this.onTap, this.onCancel, this.onLate, this.now});
   @override
   Widget build(BuildContext context) {
     final b = booking;
+    final t = now ?? appNow();
+    final late = onLate != null && b.canRunLate(t);
+    final actions = [
+      if (late) SheetAction('Running late', icon: Ph.clock, onTap: onLate!),
+      if (onCancel != null) SheetAction('Cancel the table', icon: Ph.xCircle, destructive: true, onTap: onCancel!),
+    ];
     return _OutRow(
       icon: Ph.calendarCheck,
-      title: '${b.venue} · ${b.when(now ?? appNow())}',
+      title: '${b.venue} · ${b.when(t)}',
       subtitle: [
         '${b.party} ${b.party == 1 ? 'person' : 'people'}',
         if (b.occasion != null) occasionWord[b.occasion] ?? b.occasion!,
         b.statusWords,
+        if (b.lateMin != null) 'you said ${b.lateMin} min late',
       ].join(' · '),
       onTap: onTap,
-      trailing: onCancel == null ? null : TextAction('Cancel', faint: true, size: 13, onTap: onCancel),
+      trailing: actions.isEmpty
+          ? null
+          : actions.length == 1
+              ? TextAction(late ? 'Running late' : 'Cancel', accent: late, faint: !late, size: 13, onTap: actions.single.onTap)
+              : IconBtn(Ph.dotsThree, tooltip: 'Your table at ${b.venue}', onTap: () => showActions(context, title: '${b.venue} · ${b.when(t)}', actions: actions)),
+    );
+  }
+}
+
+/// "Running late?" — pick how late; the host sees it on the booking at once.
+Future<void> showRunningLate(BuildContext context, MyBooking b) async {
+  final mins = await showBdSheet<int>(context, title: 'Running late?', builder: (_) => RunningLateSheet(booking: b));
+  if (mins != null && context.mounted) toast(context, 'Told ${b.venue} you\'re running $mins minutes late.', tone: ToastTone.success);
+}
+
+class RunningLateSheet extends StatefulWidget {
+  final MyBooking booking;
+  final Future<void> Function(int minutes)? send;
+  const RunningLateSheet({super.key, required this.booking, this.send});
+  @override
+  State<RunningLateSheet> createState() => _RunningLateSheetState();
+}
+
+class _RunningLateSheetState extends State<RunningLateSheet> {
+  static const _choices = [5, 10, 15, 20, 30, 45, 60];
+  late int? _mins = widget.booking.lateMin;
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _go() async {
+    final m = _mins;
+    if (m == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      widget.send != null ? await widget.send!(m) : await GoingOutApi.runningLate(widget.booking.id, m);
+      if (mounted) Navigator.of(context).pop(m);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = goingOutError(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bd = context.bd;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('${widget.booking.venue} will see it on your booking, so they keep your table.', style: T.bodyMuted(bd)),
+      const SizedBox(height: S.l),
+      Wrap(spacing: S.xs, runSpacing: S.xs, children: [
+        for (final m in _choices) BdChip('$m min', active: _mins == m, onTap: () => setState(() => _mins = m)),
+      ]),
+      if (_error != null) ...[
+        const SizedBox(height: S.s),
+        Text(_error!, style: T.sans(bd, size: 14, color: bd.tone(Tone.late))),
+      ],
+      const SizedBox(height: S.l),
+      BdButton(_mins == null ? 'How late?' : 'Tell them', kind: BtnKind.accent, busy: _busy, onTap: _mins == null ? null : _go),
+      const SizedBox(height: S.m),
+    ]);
+  }
+}
+
+/// A credit you have at a place: what's left and when it runs out.
+class CreditRow extends StatelessWidget {
+  final MyCredit credit;
+  final DateTime? now;
+  const CreditRow({super.key, required this.credit, this.now});
+  @override
+  Widget build(BuildContext context) {
+    final c = credit;
+    final t = (now ?? appNow());
+    return GroupTile(
+      icon: c.reason == 'goodwill' ? Ph.handHeart : Ph.wallet,
+      title: '${formatMoney(c.live ? c.remaining : c.amount, c.currency, true)} at ${c.venue}',
+      subtitle: [
+        c.reason == 'goodwill' ? (c.note ?? 'from the place') : 'cashback',
+        switch (c.state) { 'used' => 'spent', 'expired' => 'ran out', _ => creditExpiryWords(c.expiresAt, t) },
+        if (c.live && c.remaining < c.amount) 'of ${formatMoney(c.amount, c.currency, true)}',
+      ].join(' · '),
     );
   }
 }
@@ -700,7 +815,16 @@ class _GoingOutCardState extends State<GoingOutCard> {
   Widget _cards(GoingOutGlance g) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (g.queue != null) ...[QueueCard(queue: g.queue!, onTap: _openAll), const SizedBox(height: S.m)],
-      if (g.next != null) ...[BookingCard(booking: g.next!, onTap: _openAll), const SizedBox(height: S.m)],
+      if (g.next != null) ...[BookingCard(booking: g.next!, onTap: _openAll, onLate: () => showRunningLate(context, g.next!)), const SizedBox(height: S.m)],
+      if (g.credit != null) ...[
+        _OutRow(
+          icon: Ph.wallet,
+          title: '${formatMoney(g.credit!.remaining, g.credit!.currency, true)} credit at ${g.credit!.venue}',
+          subtitle: '${creditExpiryWords(g.credit!.expiresAt, appNow())} — show your guest card when you pay.',
+          onTap: _openAll,
+        ),
+        const SizedBox(height: S.m),
+      ],
       if (g.ask != null) ...[
         _OutRow(
           icon: Ph.chatCircle,
@@ -731,11 +855,11 @@ class _GoingOutCardState extends State<GoingOutCard> {
 }
 
 // ── going out: everything in one place ───────────────────────────────────────
-typedef GoingOutData = ({List<MyBooking> bookings, List<MyQueue> queue, List<MyFeedback> words});
+typedef GoingOutData = ({List<MyBooking> bookings, List<MyQueue> queue, List<MyFeedback> words, List<MyCredit> credit});
 
 Future<GoingOutData> _loadAll() async {
-  final r = await Future.wait([GoingOutApi.bookings(), GoingOutApi.queue(), GoingOutApi.feedback()]);
-  return (bookings: r[0] as List<MyBooking>, queue: r[1] as List<MyQueue>, words: r[2] as List<MyFeedback>);
+  final r = await Future.wait([GoingOutApi.bookings(), GoingOutApi.queue(), GoingOutApi.feedback(), WalletApi.mine()]);
+  return (bookings: r[0] as List<MyBooking>, queue: r[1] as List<MyQueue>, words: r[2] as List<MyFeedback>, credit: r[3] as List<MyCredit>);
 }
 
 class GoingOutScreen extends StatelessWidget {
@@ -770,7 +894,7 @@ class GoingOutScreen extends StatelessWidget {
     final before = d.bookings.where((b) => !b.upcoming(t)).toList();
     return SubPage(
       title: 'Going out',
-      subtitle: 'Your tables, your place in a queue, and what you told places.',
+      subtitle: 'Your tables, your place in a queue, your credit, and what you told places.',
       onRefresh: () async => goingOutRev.bump(),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (d.queue.isNotEmpty) ...[
@@ -786,7 +910,7 @@ class GoingOutScreen extends StatelessWidget {
             onAction: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DiscoverScreen())),
           )
         else
-          for (final b in ahead) ...[BookingCard(booking: b, now: now, onCancel: () => _cancel(context, b)), const SizedBox(height: S.s)],
+          for (final b in ahead) ...[BookingCard(booking: b, now: now, onCancel: () => _cancel(context, b), onLate: () => showRunningLate(context, b)), const SizedBox(height: S.s)],
         if (before.isNotEmpty) ...[
           const SectionHeader('Earlier'),
           Group(children: [
@@ -796,6 +920,13 @@ class GoingOutScreen extends StatelessWidget {
                 subtitle: '${b.when(t)} · ${b.statusWords}',
               ),
           ]),
+        ],
+        if (d.credit.isNotEmpty) ...[
+          SectionHeader('Your credit', action: 'Guest card', onAction: () => showGuestCard(context)),
+          Group(
+            footer: 'Cashback and credit from a place, to spend there by its date. Show your guest card when you pay.',
+            children: [for (final c in d.credit) CreditRow(credit: c, now: now)],
+          ),
         ],
         if (d.words.isNotEmpty) ...[
           const SectionHeader('What you told places'),

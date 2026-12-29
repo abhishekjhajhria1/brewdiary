@@ -957,7 +957,7 @@ try {
       and column_name in ('bookings_open', 'bookings_auto', 'queue_open') and column_default = 'false'`);
     ok("app bookings, auto-confirm and the phone queue all start OFF", sw && sw.n === 3);
     const vp = await one(`select pg_get_functiondef('public.venue_page(text)'::regprocedure) d`);
-    ok("venue_page(): a directory entry — never joins perks or offers", vp && !/venue_perks|discount|offer/.test(vp.d));
+    ok("venue_page(): never joins the private perk cards (offers are public since 062)", vp && !/venue_perks/.test(vp.d));
     ok("venue_page(): only verified places in a researched country (like Discover)", vp && /v\.verified/.test(vp.d) && /jurisdiction_policy/.test(vp.d));
     const fr = await one(`select relrowsecurity r from pg_class where oid = 'public.venue_feedback'::regclass`);
     ok("venue_feedback: RLS on", fr && fr.r);
@@ -971,6 +971,38 @@ try {
     ok("leave_feedback(): earns nothing (no point_events, no perk)", lf && !/point_events|perk/.test(lf.d));
     const gt = (await all(`select tgname from pg_trigger where not tgisinternal and tgname in ('reservations_who_guard', 'waitlist_who_guard')`)).map((r) => r.tgname);
     ok("only the guest puts a booking or a queue place in their own name (two guards)", gt.length === 2, `— have ${gt.join(", ")}`);
+  }
+
+  // ── running late, offers, cashback as credit with a date to spend it by (062) ──
+  if (!fns.includes("settle_tab")) {
+    console.log("  ~ offers and cashback (062) not applied — skipping");
+  } else {
+    console.log("\n── running late, offers, and cashback with a date to spend it by (062) ──");
+    for (const f of ["running_late", "save_offer", "set_offer_active", "venue_offers_public", "offer_live", "offers_cover_alcohol", "my_wallet",
+                     "bill_offers", "bill_math", "bill_preview", "settle_tab", "goodwill_credit", "venue_offer_stats", "venue_credit_totals",
+                     "credit_left", "wallet_balance", "guest_from_code"]) {
+      ok(`fn ${f}()`, fns.includes(f), "— MISSING");
+    }
+    for (const t of ["wallet_credits", "wallet_spends", "offer_uses"]) {
+      const r = await one(`select relrowsecurity r from pg_class where oid = 'public.${t}'::regclass`);
+      ok(`${t}: RLS on`, r && r.r);
+      const pol = await all(`select policyname from pg_policies where schemaname = 'public' and tablename = '${t}'`);
+      ok(`${t}: NO policy — a guest can never write (or read) credit directly`, pol.length === 0, `— found ${pol.map((x) => x.policyname).join(", ")}`);
+    }
+    const vo = await all(`select cmd from pg_policies where schemaname = 'public' and tablename = 'venue_offers'`);
+    ok("venue_offers: staff read only — every write goes through save_offer()", vo.length > 0 && vo.every((p) => p.cmd === "SELECT"), `— ${vo.map((p) => p.cmd).join(", ")}`);
+    const st = await one(`select pg_get_functiondef('public.settle_tab(uuid,jsonb,numeric,text,uuid,numeric)'::regprocedure) d`);
+    ok("settle_tab(): the server works out the bill (bill_math), staff never type an amount off", st && /bill_math/.test(st.d));
+    ok("settle_tab(): the guest is found by their card (guest_from_code), never by a raw id", st && /guest_from_code/.test(st.d));
+    ok("settle_tab(): nobody settles their own bill with an offer or credit", st && /guest = auth\.uid\(\)/.test(st.d));
+    const bm = await one(`select pg_get_functiondef('public.bill_math(uuid,uuid,uuid,numeric)'::regprocedure) d`);
+    ok("bill_math(): an offer covers alcohol only where the law allows it (offers_cover_alcohol)", bm && /offers_cover_alcohol/.test(bm.d));
+    for (const f of ["public.wallet_balance(uuid,uuid)", "public.bill_math(uuid,uuid,uuid,numeric)", "public.guest_from_code(text)", "public.credit_left(uuid)"]) {
+      const g = await one(`select has_function_privilege('authenticated', '${f}'::regprocedure, 'execute') a`);
+      ok(`${f.replace("public.", "")}: no app can call it (it would tell anyone anyone's balance)`, g && g.a === false);
+    }
+    const lc = await one(`select 1 x from information_schema.columns where table_schema = 'public' and table_name = 'reservations' and column_name = 'late_min'`);
+    ok("reservations.late_min: the guest's running-late note", !!lc);
   }
 
   // Supabase keeps extensions (pgcrypto…) in the `extensions` schema. A public function

@@ -3,6 +3,16 @@
 What changed in `test_m_app/`, newest first, and the goal behind each change. The plan for what comes
 next is [`IMPROVEMENTS.md`](IMPROVEMENTS.md).
 
+## 29 December 2026 (evening) — offers, credit, running late
+
+- **Offers** on a place's page and next to its name in Discover: "20% off · up to ₹500 · Mon–Thu, 6 pm –
+  8 pm · on now", "10% back as credit · spend within 30 days".
+- **Your credit** (Going out): cashback and goodwill credit at each place, what's left and when it runs
+  out; the calendar nudges when a credit has a week or less. Show your guest card when you pay.
+- **Running late**: tonight's booking card offers it from 3 hours before — pick the minutes and the place
+  sees it at once.
+- `bwdy.site/v/<slug>` links open a place's page in the app.
+
 ## 29 December 2026 (later) — going out
 
 What people open District or Dineout for, the brewdiary way (`docs/19`, migration 061):

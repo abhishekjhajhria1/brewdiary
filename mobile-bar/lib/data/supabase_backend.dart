@@ -1284,6 +1284,74 @@ class SupabaseBackend implements Backend {
         feedbackRev.bump();
       });
 
+  // ── offers and cashback (062) ─────────────────────────────────────────────
+  @override
+  Future<List<Offer>> offers(String venueId) => _run(() async {
+        final rows = await _c.from('venue_offers').select().eq('venue_id', venueId).order('created_at');
+        return [for (final r in rows) Offer.fromJson(r)];
+      });
+
+  @override
+  Future<String> saveOffer(String venueId, Offer offer) => _run(() async {
+        final j = offer.toJson();
+        if ('${j['id'] ?? ''}'.isEmpty) j['id'] = newId();
+        final id = await _c.rpc('save_offer', params: {'vid': venueId, 'o': j});
+        offersRev.bump();
+        return '$id';
+      });
+
+  @override
+  Future<void> setOfferActive(String offerId, bool on) => _run(() async {
+        await _c.rpc('set_offer_active', params: {'offer': offerId, 'on_now': on});
+        offersRev.bump();
+      });
+
+  @override
+  Future<List<OfferStat>> offerStats(String venueId, {int days = 30}) => _run(() async {
+        final rows = await _c.rpc('venue_offer_stats', params: {'vid': venueId, 'span': days});
+        return [for (final r in (rows as List)) OfferStat.fromRow(Map<String, dynamic>.from(r as Map))];
+      });
+
+  @override
+  Future<CreditTotals> creditTotals(String venueId) => _run(() async {
+        final j = await _c.rpc('venue_credit_totals', params: {'vid': venueId});
+        return CreditTotals.fromJson(Map<String, dynamic>.from(j as Map));
+      });
+
+  @override
+  Future<List<Offer>> billOffers(String tabId) => _run(() async {
+        final rows = await _c.rpc('bill_offers', params: {'tab': tabId});
+        return [for (final r in (rows as List)) Offer.fromJson(Map<String, dynamic>.from(r as Map))];
+      });
+
+  @override
+  Future<BillPreview> billPreview(String tabId, {String? guestCode, String? offerId, double useCredit = 0}) => _run(() async {
+        final j = await _c.rpc('bill_preview', params: {'tab': tabId, 'guest_code': guestCode, 'offer': offerId, 'use_credit': useCredit});
+        return BillPreview.fromJson(Map<String, dynamic>.from(j as Map));
+      });
+
+  @override
+  Future<BillPreview> settleTab(String tabId, List<Map<String, Object>> payments, {double? tip, String? guestCode, String? offerId, double useCredit = 0}) => _run(() async {
+        final j = await _c.rpc('settle_tab', params: {
+          'tab': tabId,
+          'payments': payments,
+          'tip_amount': tip,
+          'guest_code': guestCode,
+          'offer': offerId,
+          'use_credit': useCredit,
+        });
+        floorRev.bump();
+        offersRev.bump();
+        return BillPreview.fromJson(Map<String, dynamic>.from(j as Map));
+      });
+
+  @override
+  Future<DateTime> goodwillCredit(String venueId, String guestCode, double amount, {String? note, int days = 30}) => _run(() async {
+        final until = await _c.rpc('goodwill_credit', params: {'vid': venueId, 'guest_code': guestCode, 'amt': amount, 'words': note, 'days': days});
+        offersRev.bump();
+        return DateTime.parse('$until').toLocal();
+      });
+
   // ── the door (052) ────────────────────────────────────────────────────────
   @override
   Future<DoorCount> doorCount(String venueId) => _run(() async {

@@ -144,6 +144,9 @@ and the guest are in the same night, live — with the guest in control of what'
 - [x] **Going out** (M11.8 / M17.8, migration 061): a place's page from Discover (a listing, never an
       offer), booking a table from the app (the place confirms), joining the queue from the phone
       ("your table is ready"), and a private word after a visit with the place's reply. `docs/19`.
+- [x] **Offers, cashback, running late** (migration 062): a place's discounts and cashback (credit with a
+      date to spend it by) on its page, in Discover and at the bill — worked out by the server; a guest's
+      "running 15 min late" on tonight's booking; the place's page on the website (`/v/<slug>`). `docs/20`.
 - [ ] **Push** (M5.6, M7.6): "your order was accepted", "food's ready" to the server, a table request to
       staff. Needs FCM (Android) and APNs (iOS) keys from the maintainer.
 - [ ] Guest-side parity on the website for each of the above (M17.10).
@@ -200,6 +203,7 @@ testing and is logging (or serving) in under two minutes, without help.
 
 ## House rules every item is checked against
 
-Nothing rewards drinking more · a guest never writes their own reward · no diary ever reaches a venue ·
-no cross-venue read · legality lives in the database, deny-by-default · derived, never stored · private
-means private · consent is a real yes.
+Product rules are open until launch — build the best version, then decide each market's rules (the old
+"nothing rewards drinking more" line is retired, Dec 2026) · a guest never writes their own reward · no
+diary ever reaches a venue · no cross-venue read · whether an offer covers alcohol is a row per market ·
+derived, never stored · private means private · consent is a real yes.

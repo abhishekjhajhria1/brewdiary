@@ -17,27 +17,27 @@ const _prefs = {'brewdiary.age.v2': 'ok', 'brewdiary.country.v1': 'IN'};
 final _fridayMorning = DateTime.utc(2026, 3, 13, 4, 30);
 DateTime _ist(int d, int h, [int m = 0]) => DateTime.utc(2026, 3, d, h, m).subtract(const Duration(minutes: 330));
 
-VenuePage _terrace({bool bookings = true, bool queue = true, bool auto = false}) => VenuePage.fromJson({
-      'name': 'Terrace 9',
-      'slug': 'terrace-9',
-      'kind': 'restaurant',
-      'city': 'Bandra',
-      'country': 'IN',
-      'about': 'Rooftop dinners and a long bar.',
-      'price_band': 3,
-      'highlights': ['rooftop', 'live_music', 'free_shots'],
-      'hours': {
-        '5': ['18:00', '01:00'],
-        '6': ['18:00', '01:00'],
-      },
-      'serves_alcohol': true,
-      'currency': 'INR',
-      'bookings_open': bookings,
-      'bookings_auto': auto,
-      'booking_max_party': 6,
-      'queue_open': queue,
-      'has_menu': true,
-    });
+const _terraceJson = <String, Object?>{
+  'name': 'Terrace 9',
+  'slug': 'terrace-9',
+  'kind': 'restaurant',
+  'city': 'Bandra',
+  'country': 'IN',
+  'about': 'Rooftop dinners and a long bar.',
+  'price_band': 3,
+  'highlights': ['rooftop', 'live_music', 'free_shots'],
+  'hours': {
+    '5': ['18:00', '01:00'],
+    '6': ['18:00', '01:00'],
+  },
+  'serves_alcohol': true,
+  'currency': 'INR',
+  'booking_max_party': 6,
+  'has_menu': true,
+};
+
+VenuePage _terrace({bool bookings = true, bool queue = true, bool auto = false}) =>
+    VenuePage.fromJson({..._terraceJson, 'bookings_open': bookings, 'bookings_auto': auto, 'queue_open': queue});
 
 void main() {
   group('the shapes', () {
@@ -100,10 +100,7 @@ void main() {
       expect(find.text('Friday'), findsOneWidget);
       expect(find.text('6 pm – 1 am'), findsNWidgets(2));
       expect(find.text('closed'), findsNWidgets(5));
-      for (final w in ['% off', 'Deal', 'Free', 'Cashback', 'perk']) {
-        expect(find.textContaining(w), findsNothing, reason: 'a page is a listing, never an offer');
-      }
-      expect(find.textContaining('never an offer'), findsOneWidget);
+      expect(find.text('OFFERS'), findsNothing, reason: 'no offers, no section');
     });
 
     testWidgets('signed out, the page says to sign in, and booking waits', (t) async {
@@ -267,6 +264,7 @@ void main() {
             words: [
               MyFeedback(id: 'f', venue: 'Third Wave', slug: 'third-wave', feeling: 'good', note: 'Lovely flat white', reply: 'Thank you — see you soon!', createdAt: now),
             ],
+            credit: const [],
           ),
         ),
       ));
@@ -286,10 +284,79 @@ void main() {
 
     testWidgets('going out with nothing booked points to Discover', (t) async {
       await bootApp(t, prefs: _prefs, signedIn: true, size: const Size(390, 900));
-      navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const GoingOutScreen(preview: (queue: [], bookings: [], words: []))));
+      navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const GoingOutScreen(preview: (queue: [], bookings: [], words: [], credit: []))));
       await t.pumpAndSettle();
       expect(find.textContaining('No tables booked'), findsOneWidget);
       expect(find.text('Discover'), findsWidgets);
+    });
+    testWidgets('a place\'s offers: the headline, the details, on now — and where the law keeps drinks out', (t) async {
+      await bootApp(t, prefs: _prefs, signedIn: true, size: const Size(390, 1800));
+      final page = VenuePage.fromJson({
+        ..._terraceJson,
+        'offers': [
+          {'title': 'Happy hours', 'kind': 'discount', 'value_type': 'percent', 'value': 20, 'max_amount': 500, 'days': [1, 2, 3, 4], 'from_time': '18:00', 'to_time': '20:00', 'live_now': true},
+          {'title': 'Come back soon', 'kind': 'cashback', 'value_type': 'percent', 'value': 10, 'credit_days': 30, 'live_now': true},
+        ],
+        'offers_cover_alcohol': false,
+      });
+      navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => VenuePageScreen(slug: 'terrace-9', preview: page)));
+      await t.pumpAndSettle();
+      expect(find.text('OFFERS'), findsOneWidget);
+      expect(find.text('20% off · Happy hours'), findsOneWidget);
+      expect(find.textContaining('up to ₹500 · food and soft drinks · Mon–Thu, 6 pm – 8 pm · on now'), findsOneWidget);
+      expect(find.text('10% back as credit · Come back soon'), findsOneWidget);
+      expect(find.textContaining('spend within 30 days'), findsOneWidget);
+      expect(find.textContaining('Here, offers cover food and soft drinks'), findsOneWidget);
+    });
+
+    testWidgets('running late: tonight\'s table offers it, pick the minutes, they\'re told', (t) async {
+      await bootApp(t, prefs: _prefs, signedIn: true, size: const Size(390, 1200));
+      final now = DateTime.now().toUtc();
+      final b = MyBooking(id: 'b1', venue: 'Terrace 9', slug: 'terrace-9', country: 'IN', startsAt: now.add(const Duration(minutes: 40)), party: 2, status: 'booked');
+      expect(b.canRunLate(now), isTrue);
+      expect(MyBooking(id: 'b2', venue: 'X', slug: 'x', startsAt: now.add(const Duration(hours: 5)), party: 2, status: 'booked').canRunLate(now), isFalse, reason: 'too early to say');
+      expect(MyBooking(id: 'b3', venue: 'X', slug: 'x', startsAt: now.add(const Duration(minutes: 40)), party: 2, status: 'cancelled').canRunLate(now), isFalse);
+
+      var late = 0;
+      navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => Scaffold(body: ListView(children: [BookingCard(booking: b, now: now, onLate: () => late++)]))));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Running late'));
+      expect(late, 1);
+
+      int? told;
+      final done = navigatorKey.currentState!.push<int>(MaterialPageRoute(builder: (_) => Scaffold(body: RunningLateSheet(booking: b, send: (m) async => told = m))));
+      await t.pumpAndSettle();
+      expect(find.text('How late?'), findsOneWidget);
+      await t.tap(find.text('15 min'));
+      await t.pump();
+      await t.tap(find.text('Tell them'));
+      await t.pumpAndSettle();
+      expect(told, 15);
+      expect(await done, 15);
+    });
+
+    testWidgets('your credit: what\'s left at each place and when it runs out; the calendar nudges before it goes', (t) async {
+      await bootApp(t, prefs: _prefs, signedIn: true, size: const Size(390, 1800));
+      final now = appNow().toUtc(); // the app's clock (pinned in tests)
+      final live = MyCredit(id: 'c1', venue: 'Soka', slug: 'soka', amount: 130, remaining: 30, createdAt: now.subtract(const Duration(days: 20)), expiresAt: now.add(const Duration(days: 3)));
+      final gift = MyCredit(id: 'c2', venue: 'Soka', slug: 'soka', amount: 250, remaining: 250, reason: 'goodwill', note: 'Sorry about the wait', createdAt: now, expiresAt: now.add(const Duration(days: 30)));
+      final gone = MyCredit(id: 'c3', venue: 'Third Wave', slug: 'tw', amount: 80, remaining: 80, createdAt: now.subtract(const Duration(days: 40)), expiresAt: now.subtract(const Duration(days: 10)), state: 'expired');
+      expect(WalletApi.totals([live, gift, gone]), {'Soka': 280.0});
+      expect((live.soon(now), gift.soon(now), gone.soon(now)), (true, false, false));
+
+      navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => GoingOutScreen(preview: (queue: const [], bookings: const [], words: const [], credit: [live, gift, gone]))));
+      await t.pumpAndSettle();
+      expect(find.text('YOUR CREDIT'), findsOneWidget);
+      expect(find.text('₹30 at Soka'), findsOneWidget);
+      expect(find.text('cashback · runs out in 3 days · of ₹130'), findsOneWidget);
+      expect(find.text('₹250 at Soka'), findsOneWidget);
+      expect(find.textContaining('Sorry about the wait'), findsOneWidget);
+      expect(find.text('cashback · ran out'), findsOneWidget);
+
+      navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => Scaffold(body: ListView(children: [GoingOutCard(preview: GoingOutGlance(credit: live))]))));
+      await t.pumpAndSettle();
+      expect(find.text('₹30 credit at Soka'), findsOneWidget);
+      expect(find.textContaining('runs out in 3 days — show your guest card'), findsOneWidget);
     });
   });
 }

@@ -1,17 +1,15 @@
 # 19 — Going out: a place's page, a table, the queue, a word after
 
 People open District (Zomato's going-out app) or Swiggy Dineout to do four things: find a place, book
-a table, skip standing at the door, and tell the place how it went. brewdiary now does those four —
-**without the parts that make those apps bad for a drink diary**: no discounts, no cashback, no
-"flat 20% off with your card", no public star ratings, and nothing earned for writing a review.
+a table, skip standing at the door, and tell the place how it went. brewdiary does those four. Offers
+and cashback came next (062, [doc 20](20-offers-and-cashback.md)); public star ratings and paid reviews
+are still left out — the word after a visit is private to the place.
 
 It lives in migration **`supabase/061_going_out.sql`**, the guest app (`test_m_app`), the venue app
 (`mobile-bar`), and one shared file of rules (`packages/brewdiary_core/lib/going_out.dart`).
 
-> **Why no deals?** The house rule is that *nothing rewards drinking more*. A discount on a night out
-> is exactly that. Alcohol-promotion law in many places agrees (see doc 11). So a place's page is a
-> **directory entry, never an offer**, and the database makes sure it stays one: the page function
-> has no perk, discount or deal in it at all.
+> **Offers came later.** This first version had no deals at all. Since 062 a place's offers show on its
+> page — see [doc 20](20-offers-and-cashback.md).
 
 ---
 
@@ -27,6 +25,7 @@ It lives in migration **`supabase/061_going_out.sql`**, the guest app (`test_m_a
   music, step-free, pure veg, …). A place can't invent its own ("free shots" is refused by the
   database),
 - the week's opening hours,
+- its **offers** (062) — a discount or cashback, with the details, and "on now",
 - buttons: **Book a table**, **Join the queue** (only where the place has switched them on), **See
   the menu**, **Directions**.
 
@@ -39,7 +38,7 @@ phone queue. All of it is **off** until they switch it on.
 
 - Only **verified** places, only in a **country brewdiary is open in** (the same jurisdiction rule as
   Discover). An unresearched country shows nothing.
-- No id, no perk, no offer in what it returns. Anyone (even signed out) can read it — it's a listing.
+- No id and never the private perk card in what it returns (its public offers, since 062, yes). Anyone (even signed out) can read it.
 
 ## 2. A table from the app
 
@@ -108,15 +107,13 @@ chose to give it, and *Reply*.
 
 ---
 
-## What we deliberately did NOT copy
+## Offers and cashback (062)
 
-| District / Dineout has | brewdiary | Why |
-| --- | --- | --- |
-| Flat % off, bank-card offers, cashback | Never | Nothing rewards drinking more; promotion law |
-| Public star ratings and reviews | A private word to the place | Ratings become a race; reviews get bought |
-| "Top picks" that are paid placements | A plain listing | A diary app recommends from *your* taste, on your phone |
-| Your phone number on every booking | Your display name only | The place doesn't need it to seat you |
-| Points for reviews and check-ins | Nothing | Rewarded reviews poison the signal |
+The first version of this page left out deals, cashback and happy hours on purpose. In December 2026 the
+maintainer changed that rule: build the best version first, decide each market's rules before launch. So
+offers, cashback as credit with a date to spend it by, happy hours and "running late" are now built —
+see **[doc 20](20-offers-and-cashback.md)**. Public star ratings and paid reviews are still not built: the
+word after a visit stays private to the place.
 
 ## Where it lives
 
@@ -141,6 +138,4 @@ chose to give it, and *Reply*.
 
 - **A reminder** the afternoon of a booking, and the "your table is ready" buzz when the app is closed —
   both need push notifications (Firebase Cloud Messaging), which aren't set up yet.
-- **"Running 10 minutes late"** — one tap from the booking card, shown on the host screen.
-- **The page on the website** (`bwdy.site/v/<slug>`), so a link shared in a chat opens it without the app.
 - **Deposits for big parties** — needs a payment provider (Razorpay / Stripe), which is blocked on keys.

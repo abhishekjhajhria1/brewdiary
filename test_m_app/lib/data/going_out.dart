@@ -19,6 +19,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import 'package:brewdiary_core/going_out.dart';
 import 'package:brewdiary_core/money.dart';
+import 'package:brewdiary_core/offers.dart';
 
 import 'auth.dart';
 import 'base.dart';
@@ -47,6 +48,12 @@ class VenuePage {
   final int bookingMaxParty;
   final bool queueOpen;
   final bool hasMenu;
+
+  /// The place's offers running or coming up (062), best first.
+  final List<Offer> offers;
+
+  /// Whether an offer here covers drinks with alcohol (the law's row decides).
+  final bool offersCoverAlcohol;
   const VenuePage({
     required this.name,
     required this.slug,
@@ -64,6 +71,8 @@ class VenuePage {
     this.bookingMaxParty = 8,
     this.queueOpen = false,
     this.hasMenu = false,
+    this.offers = const [],
+    this.offersCoverAlcohol = true,
   });
 
   factory VenuePage.fromJson(Map<String, dynamic> j) {
@@ -85,6 +94,8 @@ class VenuePage {
       bookingMaxParty: ((j['booking_max_party'] as num?) ?? 8).toInt(),
       queueOpen: j['queue_open'] == true,
       hasMenu: j['has_menu'] == true,
+      offers: [for (final o in (j['offers'] as List? ?? const [])) Offer.fromJson(Map<String, dynamic>.from(o as Map))],
+      offersCoverAlcohol: j['offers_cover_alcohol'] != false,
     );
   }
 
@@ -125,7 +136,10 @@ class MyBooking {
   final String? occasion;
   final String? note;
   final String? declineReason;
-  const MyBooking({required this.id, required this.venue, required this.slug, this.country, required this.startsAt, required this.party, required this.status, this.occasion, this.note, this.declineReason});
+
+  /// You told them you're running this many minutes late (062).
+  final int? lateMin;
+  const MyBooking({required this.id, required this.venue, required this.slug, this.country, required this.startsAt, required this.party, required this.status, this.occasion, this.note, this.declineReason, this.lateMin});
 
   factory MyBooking.fromRow(Map<String, dynamic> r) => MyBooking(
         id: '${r['id']}',
@@ -138,7 +152,15 @@ class MyBooking {
         occasion: r['occasion'] as String?,
         note: r['note'] as String?,
         declineReason: r['decline_reason'] as String?,
+        lateMin: r['late_min'] == null ? null : asInt(r['late_min']),
       );
+
+  /// You can say you're running late from 3 hours before until an hour after (062).
+  bool canRunLate(DateTime now) {
+    if (!const {'requested', 'booked'}.contains(status)) return false;
+    final t = now.toUtc();
+    return !startsAt.isAfter(t.add(const Duration(hours: 3))) && !startsAt.isBefore(t.subtract(const Duration(hours: 1)));
+  }
 
   /// "Fri 14 Mar, 8:30 pm" on the place's clock.
   String when(DateTime now) => bookingWhenWords(startsAt, country: country, now: now);
@@ -270,6 +292,12 @@ class GoingOutApi {
     goingOutRev.bump();
   }
 
+  /// Tell the place you're running [minutes] late (5 to 90) — tonight's table only.
+  static Future<void> runningLate(String id, int minutes) async {
+    await db!.rpc('running_late', params: {'bid': id, 'by_min': minutes});
+    goingOutRev.bump();
+  }
+
   /// Join tonight's queue; returns your place in line (1 = next). Joining again keeps
   /// the place you had.
   static Future<int> joinQueue({required String id, required String slug, required int people}) async {
@@ -314,26 +342,87 @@ class GoingOutApi {
   }
 }
 
+/// A credit you have at a place (my_wallet(), 062): cashback or a goodwill gesture, with
+/// a date to spend it by. Only staff add it, when they settle a bill with your card.
+class MyCredit {
+  final String id;
+  final String venue;
+  final String slug;
+  final String currency;
+  final double amount;
+  final double remaining;
+
+  /// cashback | goodwill
+  final String reason;
+  final String? note;
+  final DateTime createdAt;
+  final DateTime expiresAt;
+
+  /// live | used | expired
+  final String state;
+  const MyCredit({required this.id, required this.venue, required this.slug, this.currency = 'INR', required this.amount, required this.remaining, this.reason = 'cashback', this.note, required this.createdAt, required this.expiresAt, this.state = 'live'});
+
+  static double _d(Object? v) => v is num ? v.toDouble() : (double.tryParse('${v ?? 0}') ?? 0);
+
+  factory MyCredit.fromRow(Map<String, dynamic> r) => MyCredit(
+        id: '${r['id']}',
+        venue: '${r['venue']}',
+        slug: '${r['slug']}',
+        currency: (r['currency'] as String?) ?? 'INR',
+        amount: _d(r['amount']),
+        remaining: _d(r['remaining']),
+        reason: (r['reason'] as String?) ?? 'cashback',
+        note: r['note'] as String?,
+        createdAt: DateTime.tryParse('${r['created_at']}')?.toUtc() ?? DateTime.now().toUtc(),
+        expiresAt: DateTime.tryParse('${r['expires_at']}')?.toUtc() ?? DateTime.now().toUtc(),
+        state: (r['state'] as String?) ?? 'live',
+      );
+
+  bool get live => state == 'live';
+
+  /// Runs out within a week: worth a nudge.
+  bool soon(DateTime now) => live && expiresAt.isBefore(now.toUtc().add(const Duration(days: 7)));
+}
+
+class WalletApi {
+  /// Your credit from the last 90 days: live first (soonest to run out first), then used and expired.
+  static Future<List<MyCredit>> mine() => GoingOutApi._list('my_wallet', MyCredit.fromRow);
+
+  /// Live credit at each place, summed.
+  static Map<String, double> totals(List<MyCredit> credits) {
+    final out = <String, double>{};
+    for (final c in credits.where((c) => c.live)) {
+      out[c.venue] = (out[c.venue] ?? 0) + c.remaining;
+    }
+    return out;
+  }
+}
+
 /// Everything on the calendar's "going out" line in one read: the next booking, the
 /// queue you're in, a place that would like to know how it went.
 class GoingOutGlance {
   final MyBooking? next;
   final MyQueue? queue;
   final FeedbackDue? ask;
-  const GoingOutGlance({this.next, this.queue, this.ask});
-  bool get isEmpty => next == null && queue == null && ask == null;
+
+  /// Credit that runs out within a week — spend it before it goes.
+  final MyCredit? credit;
+  const GoingOutGlance({this.next, this.queue, this.ask, this.credit});
+  bool get isEmpty => next == null && queue == null && ask == null && credit == null;
 
   static Future<GoingOutGlance> load({DateTime? now}) async {
     final t = (now ?? DateTime.now()).toUtc();
-    final r = await Future.wait([GoingOutApi.bookings(), GoingOutApi.queue(), GoingOutApi.feedbackDue()]);
+    final r = await Future.wait([GoingOutApi.bookings(), GoingOutApi.queue(), GoingOutApi.feedbackDue(), WalletApi.mine()]);
     final books = (r[0] as List<MyBooking>).where((b) => b.upcoming(t) && b.startsAt.isBefore(t.add(const Duration(days: 2)))).toList()
       ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
     final queues = r[1] as List<MyQueue>;
     final asks = r[2] as List<FeedbackDue>;
+    final soon = (r[3] as List<MyCredit>).where((c) => c.soon(t)).toList()..sort((a, b) => a.expiresAt.compareTo(b.expiresAt));
     return GoingOutGlance(
       next: books.firstOrNull,
       queue: queues.where((q) => q.ready).firstOrNull ?? queues.firstOrNull,
       ask: asks.firstOrNull,
+      credit: soon.firstOrNull,
     );
   }
 }

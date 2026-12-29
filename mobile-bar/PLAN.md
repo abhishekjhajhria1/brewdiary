@@ -47,7 +47,7 @@ The bar app is a new window onto the same database. The house rules in `CLAUDE.m
 
 | Rule | What it means here |
 | --- | --- |
-| **Nothing rewards drinking more** | No upsell prompts, no "another round?", no per-guest drink counts shown to staff, no happy-hour engine, no staff sales leaderboard. AI tips suggest what fits a guest's taste and always include an alcohol-free option. |
+| **Product rules open until launch** (Dec 2026) | The old "nothing rewards drinking more" line is retired by the maintainer: offers, cashback and happy hours are built (062), each market's rules are decided before launching there. Still no per-guest drink counts shown to staff and no staff sales leaderboard (people, not prices). AI tips suggest what fits a guest's taste and include an alcohol-free option. |
 | **A guest can never write their own reward** | Spend, visits and perk claims stay staff-recorded through server functions. Closing a tab records spend on the server; the guest's phone never does. |
 | **A guest's diary never reaches a venue** | No bar-facing function joins `entries`. Staff see first-party history (what the guest had *here*) and a taste summary only if the guest pushes one, for one visit. |
 | **No cross-venue reads** | Nothing takes two venue ids for guest data, not even for one owner's group of venues. |
@@ -487,6 +487,8 @@ That is the lawful version of the question (M12.6).
 - [~] **M11.6** Door: a live headcount against the licensed capacity; an ID-check tally (passed/refused counts only, with no photo, date of birth or ID number). *(052: the shared headcount, in/out and groups, amber at 90% and red at full, undo; the ID tally is next.)*
 - [ ] **M11.7** Events: tonight's room, venue-hosted plans (docs/12 §7.7), guest lists with host approval (007). A listing, never an offer.
 - [x] **M11.8** Book from the user app (M17.8). *(061: an "Asking to book" list — Confirm, or Can't do it with a reason the guest sees; or the place lets bookings confirm themselves. The guest's display name, never a phone number; an occasion only if they gave one.)*
+- [x] **M11.10** Running late (062): the guest says "running 15 min late" on tonight's booking; the host sees it on the Bookings list.
+- [x] **M11.11** Offers and cashback (062): More → *Offers & cashback* — discounts and cashback (credit with a date to spend it by), happy hours on the place's clock, an end date, how each did, the credit book, goodwill credit. At the bill: the guest's card, an offer, their credit — worked out by the server. `docs/20`.
 - [x] **M11.9** Your page and guest feedback (061): about, a price band, highlights from a fixed list, hours, bookings and queue switches (More → Your page); a private, anonymous-unless-named word from guests who were there lately, with a reply (More → Guest feedback). Never public, never rewarded. `docs/19`.
 
 ### M12 — Manager: live board, reports, insights

@@ -7,6 +7,8 @@ import '../logic/venue_kinds.dart';
 export '../logic/staff.dart' show StaffStatus, ClaimError;
 // The page's fixed lists (061) in words — one copy, shared with the guest app.
 export 'package:brewdiary_core/going_out.dart' show feelingWord, occasionWord, highlightWord;
+// Offers and cashback (062): one Offer for both apps, with its words and the bill maths.
+export 'package:brewdiary_core/offers.dart' show Offer, offerLive, billMath, BillLine, creditExpiryWords, daysWords;
 
 double _num(Object? v, [double fallback = 0]) => switch (v) {
       num n => n.toDouble(),
@@ -1725,7 +1727,10 @@ class Booking {
   final bool fromApp;
   final String? occasion;
   final String? declineReason;
-  const Booking({required this.id, required this.name, required this.party, required this.startsAt, this.minutes = 90, this.tableId, this.phone, this.note, this.status = 'booked', this.tabId, this.fromApp = false, this.occasion, this.declineReason});
+
+  /// The guest said they're running this many minutes late (062).
+  final int? lateMin;
+  const Booking({required this.id, required this.name, required this.party, required this.startsAt, this.minutes = 90, this.tableId, this.phone, this.note, this.status = 'booked', this.tabId, this.fromApp = false, this.occasion, this.declineReason, this.lateMin});
 
   DateTime get endsAt => startsAt.add(Duration(minutes: minutes));
   bool get live => status == 'booked' || status == 'arrived';
@@ -1747,6 +1752,7 @@ class Booking {
         fromApp: fromApp,
         occasion: occasion,
         declineReason: declineReason,
+        lateMin: lateMin,
       );
 
   factory Booking.fromRow(Map<String, dynamic> r) => Booking(
@@ -1763,5 +1769,85 @@ class Booking {
         fromApp: r['source'] == 'app',
         occasion: r['occasion'] as String?,
         declineReason: r['decline_reason'] as String?,
+        lateMin: r['late_min'] == null ? null : _int(r['late_min']),
+      );
+}
+
+/// The bill with an offer and credit, as the server worked it out (bill_preview /
+/// settle_tab, 062). Staff never type an amount off.
+class BillPreview {
+  final double subtotal, covered, discount, creditAvailable, creditUsed, due, cashback;
+  final DateTime? creditExpires;
+  final bool offerOk;
+  final String? why;
+  final bool alcoholCovered;
+  final String? guestName;
+  final int? creditDays;
+  final DateTime? cashbackUntil;
+  const BillPreview({
+    required this.subtotal,
+    this.covered = 0,
+    this.discount = 0,
+    this.creditAvailable = 0,
+    this.creditUsed = 0,
+    required this.due,
+    this.cashback = 0,
+    this.creditExpires,
+    this.offerOk = true,
+    this.why,
+    this.alcoholCovered = true,
+    this.guestName,
+    this.creditDays,
+    this.cashbackUntil,
+  });
+
+  static double _d(Object? v) => v is num ? v.toDouble() : (double.tryParse('${v ?? 0}') ?? 0);
+
+  factory BillPreview.fromJson(Map<String, dynamic> j) => BillPreview(
+        subtotal: _d(j['subtotal']),
+        covered: _d(j['covered']),
+        discount: _d(j['discount']),
+        creditAvailable: _d(j['credit_available']),
+        creditUsed: _d(j['credit_used']),
+        due: _d(j['due']),
+        cashback: _d(j['cashback']),
+        creditExpires: j['credit_expires'] == null ? null : DateTime.tryParse('${j['credit_expires']}')?.toLocal(),
+        offerOk: j['offer_ok'] != false,
+        why: j['why'] as String?,
+        alcoholCovered: j['alcohol_covered'] != false,
+        guestName: j['guest_name'] as String?,
+        creditDays: j['credit_days'] == null ? null : _int(j['credit_days']),
+        cashbackUntil: j['cashback_until'] == null ? null : DateTime.tryParse('${j['cashback_until']}')?.toLocal(),
+      );
+}
+
+/// How an offer did (venue_offer_stats, 062): counts and money, never a guest.
+class OfferStat {
+  final String offerId, title, kind;
+  final bool active;
+  final int bills;
+  final double discount, cashback, sales;
+  const OfferStat({required this.offerId, required this.title, required this.kind, this.active = true, this.bills = 0, this.discount = 0, this.cashback = 0, this.sales = 0});
+  factory OfferStat.fromRow(Map<String, dynamic> r) => OfferStat(
+        offerId: '${r['offer_id']}',
+        title: '${r['title']}',
+        kind: '${r['kind']}',
+        active: r['active'] != false,
+        bills: _int(r['bills']),
+        discount: BillPreview._d(r['discount']),
+        cashback: BillPreview._d(r['cashback']),
+        sales: BillPreview._d(r['sales']),
+      );
+}
+
+/// The place's credit book (venue_credit_totals, 062): totals only.
+class CreditTotals {
+  final double outstanding, given30, spent30, expired30;
+  const CreditTotals({this.outstanding = 0, this.given30 = 0, this.spent30 = 0, this.expired30 = 0});
+  factory CreditTotals.fromJson(Map<String, dynamic> j) => CreditTotals(
+        outstanding: BillPreview._d(j['outstanding']),
+        given30: BillPreview._d(j['given_30d']),
+        spent30: BillPreview._d(j['spent_30d']),
+        expired30: BillPreview._d(j['expired_30d']),
       );
 }

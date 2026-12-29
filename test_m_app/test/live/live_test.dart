@@ -532,6 +532,53 @@ void main() {
     await expectLater(GoingOutApi.leaveFeedback(id: newId(), slug: slug, feeling: 'not_great'), throwsA(isA<PostgrestException>()));
   });
 
+  liveTest('running late, an offer at the bill, and cashback as credit with a date to spend it by (062)', () async {
+    if (_dbUrl.isEmpty) return markTestSkipped('needs LIVE_DB_URL');
+    // Tonight's table, confirmed; the guest says they're 15 minutes late.
+    await _signIn(arjun);
+    final bid = newId();
+    await GoingOutApi.book(id: bid, slug: slug, at: DateTime.now().toUtc().add(const Duration(minutes: 40)), people: 2);
+    await _sql("update public.reservations set status = 'booked' where id = '$bid'");
+    await GoingOutApi.runningLate(bid, 15);
+    expect(await _sql("select late_min from public.reservations where id = '$bid'"), '15', reason: 'the host sees it on the booking');
+    expect((await GoingOutApi.bookings()).firstWhere((b) => b.id == bid).lateMin, 15);
+
+    // The place runs a cashback offer, and it's on the page.
+    final offerId = await _sql("insert into public.venue_offers (id, venue_id, title, kind, value_type, value, credit_days) values (gen_random_uuid(), '$venueId', 'Come back soon', 'cashback', 'percent', 10, 30) returning id");
+    final page = await GoingOutApi.page(slug);
+    expect(page!.offers.map((o) => o.title), contains('Come back soon'));
+    expect(page.offers.first.headline('INR'), '10% back as credit');
+
+    // The guest shows their card; the owner settles a ₹1,000 bill with the offer.
+    final card = await TasteShareStore.instance.guestCode();
+    final kokum = await _sql("select id from public.venue_menu_items where venue_id = '$venueId' and name = 'Kokum Cooler'");
+    final tab = await _sql("insert into public.tabs (id, venue_id, status) values (gen_random_uuid(), '$venueId', 'open') returning id");
+    await _sql("insert into public.order_lines (tab_id, venue_id, menu_item_id, name, unit_price, qty, station) values ('$tab', '$venueId', '$kokum', 'Kokum Cooler', 250, 4, 'bar')");
+    final staffEmail = await _sql("select u.email from auth.users u join public.venues v on v.created_by = u.id where v.id = '$venueId'");
+    await auth.signOut();
+    await until(() => !auth.isAuthed, 'signed out');
+    expect((await auth.signIn(staffEmail, 'night-out-2026')).ok, isTrue);
+    await until(() => auth.isAuthed && auth.profile?.name == 'Ira', 'Ira signed in');
+    final settled = await db!.rpc('settle_tab', params: {
+      'tab': tab,
+      'payments': [{'method': 'UPI', 'amount': 1000}],
+      'tip_amount': null,
+      'guest_code': card!.code,
+      'offer': offerId,
+      'use_credit': 0,
+    });
+    expect((settled as Map)['cashback'], 100);
+
+    // Back on the guest's phone: ₹100 credit, 30 days to spend it, no nudge yet.
+    await _signIn(arjun);
+    final w = await WalletApi.mine();
+    expect((w.first.venue, w.first.remaining, w.first.live, w.first.reason), ('The Amber Room', 100.0, true, 'cashback'));
+    expect(w.first.expiresAt.difference(DateTime.now().toUtc()).inDays, inInclusiveRange(29, 30));
+    expect((await GoingOutGlance.load()).credit, isNull, reason: 'a month to go: no nudge');
+    await expectLater(db!.from('wallet_credits').insert({'user_id': arjun.id, 'venue_id': venueId, 'amount': 5000, 'reason': 'cashback', 'expires_at': '2030-01-01'}), throwsA(isA<PostgrestException>()),
+        reason: 'a guest can never write their own credit');
+  });
+
   liveTest('export everything: the diary, friends, circles, parties, plans, Split', () async {
     await _signIn(mira);
     final b = await ExportBundle.collect();

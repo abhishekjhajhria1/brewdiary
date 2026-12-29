@@ -22,6 +22,7 @@ import 'ui/screens/bartender_screen.dart';
 import 'ui/screens/calendar_screen.dart';
 import 'ui/screens/discover_screen.dart';
 import 'ui/screens/landing_screen.dart';
+import 'ui/screens/going_out_screen.dart';
 import 'ui/screens/menu_screen.dart';
 import 'ui/screens/morning_after.dart';
 import 'ui/screens/party_screens.dart';
@@ -218,6 +219,10 @@ class _ShellState extends State<Shell> {
         // same link: order there and collect by number.
         final code = tableCodeFrom(uri);
         if (code != null) nav.push(MaterialPageRoute(builder: (_) => TableMenuScreen(code: code)));
+      case 'v':
+        // A place's page (bwdy.site/v/<slug>, 061/062): hours, offers, book a table.
+        final slug = seg[1].toLowerCase();
+        if (RegExp(r'^[a-z0-9][a-z0-9-]{1,62}$').hasMatch(slug)) nav.push(MaterialPageRoute(builder: (_) => VenuePageScreen(slug: slug)));
       case 'ready':
         // A venue's ready board is for a screen on the wall: the browser shows it.
         launchUrl(uri, mode: LaunchMode.externalApplication);

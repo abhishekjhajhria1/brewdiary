@@ -61,7 +61,11 @@ If you can read a recipe, you can read this.
 19. **[19 — Going out: a place's page, a table, the queue, a word after](19-going-out.md)** — what
     people use District or Dineout for, the brewdiary way: a place's page (a listing, never an offer),
     booking a table from the app, joining the queue from your phone, and a private word to the place
-    after a visit. What we deliberately didn't copy (deals, public ratings, rewarded reviews), and why.
+    after a visit.
+20. **[20 — Offers, cashback with a date to spend it by, and running late](20-offers-and-cashback.md)** —
+    a place's discounts and cashback (credit at that place that runs out on its date), happy hours, how the
+    server works out the bill, the guest's credit, the "running late" button, the place's page on the
+    website, and which markets let an offer cover drinks.
 
 ## The one-paragraph version
 brewdiary is a **drink diary**. You open it, tap tonight's date on a calendar, and jot down what you

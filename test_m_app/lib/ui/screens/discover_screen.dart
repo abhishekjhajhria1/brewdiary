@@ -240,14 +240,14 @@ class _VenuesNearby extends StatelessWidget {
             onAction: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GoingOutScreen())),
           ),
           Group(
-            footer: 'Verified places using brewdiary. Open one for its hours, to book a table or join the queue where it takes them — a listing, never an offer.',
+            footer: 'Verified places using brewdiary. Open one for its hours and offers, to book a table or join the queue where it takes them.',
             children: [
               for (final v in venues)
                 GroupTile(
                   icon: v.isStore ? Ph.storefront : Ph.beerStein,
                   onTap: v.slug.isEmpty ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => VenuePageScreen(slug: v.slug, name: v.name))),
                   title: v.name,
-                  subtitle: '${v.isStore ? 'Bottle shop${v.city != null ? ' · ${v.city}' : ''}' : (v.city ?? 'A brewdiary venue')}${v.openTonight ? ' · a room is open' : ''}',
+                  subtitle: '${v.isStore ? 'Bottle shop${v.city != null ? ' · ${v.city}' : ''}' : (v.city ?? 'A brewdiary venue')}${v.openTonight ? ' · a room is open' : ''}${v.offer != null ? ' · ${v.offer}' : ''}',
                   trailing: IconBtn(
                     Ph.navigationArrow,
                     tooltip: 'Directions to ${v.name}',

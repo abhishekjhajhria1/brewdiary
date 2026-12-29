@@ -17,6 +17,22 @@ The goals every change is held to:
 
 ---
 
+## 29 December 2026 (evening) — offers, cashback with a date to spend it by, running late
+
+**Goal:** what a place gets from Zomato's dining offers — guests in on a quiet Tuesday and back within the
+month — with the server doing the maths (`docs/20`).
+
+- **Offers & cashback** (More, `offers_screen.dart`): discounts or cashback, percent or flat, a cap, a
+  minimum bill, days and happy hours on your clock, an end date, short terms — with a live "guests see"
+  preview. How each did over 30 days, the credit book, and goodwill credit for a guest.
+- **At the bill** (the settle sheet): the guest's card, the offers on right now, their credit — Total,
+  Offer −, Credit −, Due, and the cashback they'll get. Worked out by the server (`settle_tab()`); staff
+  never type an amount off.
+- **Running late**: the Bookings list shows "Running 15 min late — told you from the app".
+- The house rule "nothing rewards drinking more" is retired by the maintainer; each market's rules are
+  decided before launch. Whether an offer covers alcohol is the country's row.
+- Database: `supabase/062_offers_and_cashback.sql`; `db:audit` checks its shape, `db:verify` plays it (scene 31).
+
 ## 29 December 2026 (later) — going out: your page, tables from the app, the queue, a word after
 
 **Goal:** what a place gets from District or Dineout — found, booked, a shorter line at the door, and

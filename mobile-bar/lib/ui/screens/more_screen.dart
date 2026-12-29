@@ -24,6 +24,7 @@ import 'payroll_screen.dart';
 import 'perks_screen.dart';
 import 'rota_screen.dart';
 import 'setup_screen.dart';
+import 'offers_screen.dart';
 import 'staff_hours_screen.dart';
 import 'stock_screen.dart';
 import 'team_screen.dart';
@@ -81,6 +82,7 @@ class MoreScreen extends StatelessWidget {
           if (venue.kind == VenueKind.store && s.can(Cap.reports))
             GroupTile(icon: Ph.receipt, title: 'Excise register', subtitle: 'Opening, in, sold, closing — as CSV', chevron: true, onTap: () => push(ExciseScreen(venue: venue))),
           if (s.can(Cap.editPerks)) GroupTile(icon: Ph.gift, title: 'Loyalty card', subtitle: 'Reward tiers and quiet nights', chevron: true, onTap: () => push(PerksScreen(venue: venue))),
+          if (s.can(Cap.editPerks)) GroupTile(icon: Ph.tag, title: 'Offers & cashback', subtitle: 'Discounts and credit to spend by a date — on your page, in Discover and at the bill', chevron: true, onTap: () => push(OffersScreen(venue: venue))),
           // Going out (061): the page guests find, bookings and the queue from their phones,
           // and what they told you after.
           if (s.can(Cap.editSettings))
