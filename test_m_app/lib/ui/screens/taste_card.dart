@@ -1,9 +1,11 @@
 // The taste passport — a game you win by drinking widely, never by drinking more.
 // One calm page, in type and the mosaic:
-//   • who you are: your name, your rank and miles, the line to the next rank;
+//   • the data page: your photo slot and rank seal, name, rank, miles, since,
+//     the machine-readable strip — and the line to the next rank;
 //   • the taste map: every drink family as a square, one row per collection —
 //     a first taste fills it, about one in six glows gilded;
-//   • this week's three quests, the season, your latest stamps, your feats;
+//   • this week's three quests, the season, a visa page of your latest stamps
+//     (the stamp book pages through all of them), your feats;
 //   • at the bar: what a bartender sees, your taste, sharing, your guest card.
 // The rules (brewdiary_core/game.dart) are derived from the diary, never stored.
 import 'dart:io';
@@ -31,6 +33,7 @@ import '../widgets/common.dart';
 import '../widgets/game.dart';
 import '../widgets/page.dart';
 import '../widgets/passport.dart';
+import '../widgets/stamps.dart';
 
 /// [open] is 'YYYY-MM' (or 'YYYY') to show that month's (year's) stamps.
 Future<void> showTasteCard(BuildContext context, {String? open}) =>
@@ -104,10 +107,12 @@ class _PassportBody extends StatelessWidget {
         : open!.length == 4
             ? open!
             : '${monthNames[parseKey('${open!}-01').month - 1]} ${open!.substring(0, 4)}';
-    final stamps = open == null ? g.ledger.take(5).toList() : g.ledger.where((e) => e.date.startsWith(open!)).toList();
+    final inPeriod = open == null ? g.ledger : g.ledger.where((e) => e.date.startsWith(open!)).toList();
+    final stamps = inPeriod.take(open == null ? 6 : 8).toList();
+    final more = inPeriod.length - stamps.length;
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _Identity(game: g, name: auth.profile?.name, entries: entries),
+      _Identity(game: g, name: auth.profile?.name, entries: entries, places: p.places, dryNights: p.dryNights),
       const SizedBox(height: S.xl),
       _Figures(items: [(g.families, 'of $total tastes'), (p.places, 'places'), (p.dryNights, 'dry nights'), (g.feats.where((f) => f.earned).length, 'feats')]),
 
@@ -125,11 +130,17 @@ class _PassportBody extends StatelessWidget {
       const SectionHeader('This season'),
       SeasonLine(season: g.season, onTap: () => _openSeason(context, g)),
 
-      SectionHeader(period == null ? 'Latest stamps' : 'Stamps · $period', action: g.ledger.length > stamps.length ? 'All' : null, onAction: () => _openLedger(context, g)),
-      if (stamps.isEmpty)
-        Text(period == null ? 'Your first stamp comes with your first log — a drink or a dry night.' : 'No stamps in $period yet.', style: T.bodyMuted(bd))
-      else
-        MilesLedger(stamps),
+      SectionHeader(period == null ? 'Latest stamps' : 'Stamps · $period', action: g.ledger.isEmpty ? null : 'Stamp book', onAction: () => showStampBook(context, g.ledger, month: open)),
+      StampPage(
+        title: period ?? 'Latest',
+        stamps: stamps,
+        land: true,
+        onTap: (e) => showStamp(context, e),
+        footnote: more > 0 ? '+$more more in the stamp book' : null,
+        empty: period == null ? 'Your first stamp comes with your first log — a drink or a dry night.' : 'No stamps in $period yet.',
+      ),
+      const SizedBox(height: S.s),
+      Text('Tap a stamp to see it up close.', style: T.caption(bd)),
 
       SectionHeader('Feats', trailing: Text('${g.feats.where((f) => f.earned).length} of ${g.feats.length}', style: T.caption(bd))),
       FeatRow(feats: g.feats),
@@ -164,47 +175,29 @@ class _PassportBody extends StatelessWidget {
   }
 }
 
-/// Who you are, in type: your name, your rank and miles, the line to the next.
+/// Who you are: the passport's data page, then the line to the next rank.
 class _Identity extends StatelessWidget {
   final PassportGame game;
   final String? name;
   final List<Entry> entries;
-  const _Identity({required this.game, required this.name, required this.entries});
+  final int places;
+  final int dryNights;
+  const _Identity({required this.game, required this.name, required this.entries, this.places = 0, this.dryNights = 0});
   @override
   Widget build(BuildContext context) {
     final bd = context.bd;
     final g = game;
-    String? since;
-    if (entries.isNotEmpty) {
-      final d = parseKey(entries.map((e) => e.date).reduce((a, b) => a.compareTo(b) < 0 ? a : b));
-      since = 'since ${monthNames[d.month - 1]} ${d.year}';
-    }
+    final since = entries.isEmpty ? null : entries.map((e) => e.date).reduce((a, b) => a.compareTo(b) < 0 ? a : b);
     return Semantics(
       label: '${(name ?? '').trim().isEmpty ? 'Your passport' : name}. ${g.rank.title}, ${g.miles} miles${g.next == null ? '' : ', ${g.toNext} to ${g.next!.title}'}.',
       excludeSemantics: true,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('TASTE PASSPORT', style: T.label(bd, color: bd.accentText)),
-              const SizedBox(height: 6),
-              Text((name ?? '').trim().isEmpty ? 'Your passport' : name!.trim(), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.serif(bd, size: 42, height: 1.0)),
-              const SizedBox(height: 4),
-              Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-                Flexible(child: Text(g.rank.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.serif(bd, size: 20, italic: true, color: bd.accentText))),
-                const SizedBox(width: 12),
-                // The miles count up as the page opens.
-                CountUp(g.miles, format: (v) => '${v.round()} miles', style: T.sans(bd, size: 14, color: bd.muted)),
-              ]),
-            ]),
-          ),
-          RankEmblem(g.rank.index, size: 54),
-        ]),
+        PassportIdCard(game: g, name: name, since: since, places: places, dryNights: dryNights),
         const SizedBox(height: S.l),
         RankLine(g.progress),
         const SizedBox(height: S.s),
         Row(children: [
-          Text(since ?? 'a fresh passport', style: T.caption(bd)),
+          Text('Rank ${g.rank.index + 1} of ${ranks.length}', style: T.caption(bd)),
           const Spacer(),
           Text(g.next == null ? 'the top of the map' : '${g.toNext} miles to ${g.next!.title}', style: T.caption(bd)),
         ]),
@@ -284,8 +277,6 @@ void _openSeason(BuildContext context, PassportGame g) => showBdSheet<void>(
         builder: (sheet, _) => SeasonCard(season: g.season, onPick: (f) => _wish(sheet, f), onList: _listed),
       ),
     );
-
-void _openLedger(BuildContext context, PassportGame g) => showBdSheet<void>(context, title: 'Every stamp', builder: (_) => MilesLedger(g.ledger));
 
 void _openRanks(BuildContext context, PassportGame g) => showBdSheet<void>(
       context,

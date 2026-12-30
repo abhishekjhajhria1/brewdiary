@@ -265,8 +265,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 }
 
-/// The taste passport for what you're looking at: this month's visa page under
-/// the month grid, the year's under the mosaic. Tap to open the whole book there.
 /// The glance under the calendar: the streak, the nights you kept, the kinds —
 /// one quiet line instead of a card (the full meter lives in You).
 class _Glance extends StatelessWidget {
@@ -302,6 +300,8 @@ class _Glance extends StatelessWidget {
   }
 }
 
+/// The taste passport for what you're looking at: this month's stamps under the
+/// month grid, the year's under the mosaic. Tap to open the passport there.
 class _PassportStrip extends StatelessWidget {
   final int year;
   final int? month0; // null = the whole year
@@ -316,9 +316,11 @@ class _PassportStrip extends StatelessWidget {
     final id = yearView ? '$year' : from.substring(0, 7);
     final title = yearView ? '$year' : '${monthNames[month0!]} $year';
     void open() => showTasteCard(context, open: id);
+    final g = passportGame(entries);
+    final recent = g.ledger.where((e) => e.date.compareTo(from) >= 0 && e.date.compareTo(to) <= 0).take(3).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SectionHeader('Passport', action: 'Open', onAction: open),
-      PassportMini(game: passportGame(entries), period: title, stampCount: stamps.length, onTap: open),
+      PassportMini(game: g, period: title, stampCount: stamps.length, onTap: open, recent: recent),
       if (yearView) ...[
         const SizedBox(height: S.l),
         _YearStrip(year: year, entries: entries),

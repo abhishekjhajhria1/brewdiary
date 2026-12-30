@@ -3,6 +3,24 @@
 What changed in `test_m_app/`, newest first, and the goal behind each change. The plan for what comes
 next is [`IMPROVEMENTS.md`](IMPROVEMENTS.md).
 
+## 30 December 2026 (later) — the taste passport, redrawn
+
+- **Real stamps** (`lib/ui/widgets/stamps.dart`): every kind of mile has its own rubber stamp —
+  a ringed entry stamp with the place round the rim, a framed first taste, an octagon for a new kind,
+  a small moon for a dry night, a ticket for a quest, a scalloped seal for a finished set, a sunburst
+  for the season. Each is a little worn where the ink didn't take and tilted by its own key, so it
+  always lands the same way; gilded first tastes are struck in foil with a glint.
+- **A visa page** of your latest stamps, scattered in the order they were struck; the newest comes
+  down on the page as it opens (still with reduce motion on). Tap any stamp to see it up close.
+- **The stamp book**: every stamp, a page per month, oldest first like a real passport — swipe to
+  turn a page (it swings on the spine), or use the arrows; the list view is one tap away.
+- **The data page** at the top: a photo slot with your initials and the rank seal on its corner,
+  name, rank, miles and since, the machine-readable strip at the foot, on engraved paper; a sheen of
+  light crosses it once as it opens.
+- The calendar's passport card shows the month's newest stamps; the share poster is on the same
+  engraved paper, with a strip that carries only your rank, miles and tastes.
+- The old unused stamp widgets in `passport.dart` are gone; `stamps.dart` replaces them.
+
 ## 30 December 2026 — your year, reminders that matter, shortcuts
 
 - **Your year, as a story** (`lib/ui/screens/year_story.dart`, rules in `brewdiary_core/year_story.dart`):

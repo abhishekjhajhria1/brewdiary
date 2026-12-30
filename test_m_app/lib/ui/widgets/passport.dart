@@ -1,14 +1,17 @@
-// The taste passport, drawn: rubber stamps in four inks, visa pages on guilloché
-// paper, the leather cover and the identity page with its machine-readable strip.
-// Used by the full passport (screens/taste_card.dart) and by the calendar's
-// month and year cards.
-import 'dart:math' as math;
-
+// The taste passport's pages, drawn: the data page at the front (your photo slot,
+// name, rank and miles, the machine-readable strip at the foot), the palate page,
+// and the paper they're printed on. The stamps themselves are in stamps.dart.
+// Used by the full passport (screens/taste_card.dart), the share poster and the
+// calendar's month and year cards.
 import 'package:flutter/material.dart';
 
 import 'package:brewdiary_core/date.dart';
 import 'package:brewdiary_core/derive.dart';
+import 'package:brewdiary_core/game.dart';
 import '../theme.dart';
+import 'common.dart';
+import 'game.dart' show RankEmblem;
+import 'stamps.dart' show StampPaper;
 
 // ── the look: brewdiary's own ───────────────────────────────────────────────
 // Dark glass, one amber accent, the mosaic. Stamps are amber, told apart by their
@@ -26,171 +29,10 @@ const kindWords = {
   'other': 'Something else',
 };
 
-/// The ink a stamp is printed in: amber, or muted for a dry night.
-Color stampInk(BD bd, StampKind k) => k == StampKind.dry ? bd.muted : bd.accentText;
-
-/// The tally dot for a kind: amber at falling strengths, muted for dry.
-Color stampDot(BD bd, StampKind k) => switch (k) {
-      StampKind.place => bd.accent,
-      StampKind.firstTaste => bd.accent.withValues(alpha: .7),
-      StampKind.newKind => bd.accent.withValues(alpha: .45),
-      StampKind.dry => bd.muted,
-    };
-
-String _shortDate(String key) {
-  final d = parseKey(key);
-  return '${d.day.toString().padLeft(2, '0')} ${monthNames[d.month - 1].substring(0, 3).toUpperCase()} ${(d.year % 100).toString().padLeft(2, '0')}';
-}
-
 TextStyle _sans(double size, Color color, {FontWeight weight = FontWeight.w700, double spacing = 1}) =>
     TextStyle(fontFamily: T.sansFamily, fontFamilyFallback: T.fallback, fontSize: size, color: color, fontWeight: weight, letterSpacing: spacing, height: 1.15);
 TextStyle _serif(double size, Color color, {bool italic = false, double height = 1.1}) =>
     TextStyle(fontFamily: T.serifFamily, fontSize: size, color: color, fontStyle: italic ? FontStyle.italic : FontStyle.normal, height: height);
-
-// ── one stamp ───────────────────────────────────────────────────────────────
-/// A stamp, shaped by what it's for: a ring for a place, a frame for a first
-/// taste, an octagon for a new kind, a small ring for a dry night. The tilt comes
-/// from the label, so the same stamp always lands the same way.
-class VisaStampMark extends StatelessWidget {
-  final VisaStamp stamp;
-  final double scale;
-  const VisaStampMark(this.stamp, {super.key, this.scale = 1});
-
-  double get _tilt {
-    final h = stamp.label.codeUnits.fold<int>(stamp.date.hashCode, (a, c) => (a * 31 + c) & 0x7fffffff);
-    return ((h % 17) - 8) * math.pi / 180;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bd = context.bd;
-    final ink = stampInk(bd, stamp.kind);
-    final s = scale;
-    final date = _shortDate(stamp.date);
-    final glow = [BoxShadow(color: ink.withValues(alpha: bd.dark ? .22 : .10), blurRadius: 14 * s)];
-    final Widget body = switch (stamp.kind) {
-      StampKind.place => _Ring(
-          size: 96 * s,
-          ink: ink,
-          glow: glow,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('ENTRY', style: _sans(6.5 * s, ink.withValues(alpha: .8), spacing: 1.8 * s)),
-            SizedBox(height: 3 * s),
-            Text(stamp.label.toUpperCase(), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: _sans(10.5 * s, ink, weight: FontWeight.w800, spacing: .4 * s)),
-            SizedBox(height: 3 * s),
-            Text(date, style: _sans(7 * s, ink.withValues(alpha: .8), weight: FontWeight.w600, spacing: 1 * s)),
-          ]),
-        ),
-      StampKind.firstTaste => Container(
-          width: 112 * s,
-          padding: EdgeInsets.all(2.5 * s),
-          decoration: BoxDecoration(border: Border.all(color: ink, width: 1.6 * s), borderRadius: BorderRadius.circular(6 * s), boxShadow: glow),
-          child: Container(
-            padding: EdgeInsets.symmetric(horizontal: 7 * s, vertical: 6 * s),
-            decoration: BoxDecoration(border: Border.all(color: ink.withValues(alpha: .5), width: .8 * s), borderRadius: BorderRadius.circular(4 * s)),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text('FIRST TASTE', style: _sans(6.5 * s, ink.withValues(alpha: .8), spacing: 1.8 * s)),
-              SizedBox(height: 3 * s),
-              Text(stamp.label, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: _serif(15 * s, ink, italic: true)),
-              SizedBox(height: 2 * s),
-              Text(date, style: _sans(7 * s, ink.withValues(alpha: .8), weight: FontWeight.w600, spacing: 1 * s)),
-            ]),
-          ),
-        ),
-      StampKind.newKind => Container(
-          width: 86 * s,
-          height: 86 * s,
-          decoration: BoxDecoration(boxShadow: glow, shape: BoxShape.circle),
-          child: CustomPaint(
-            painter: _OctagonPainter(ink, s),
-            child: Center(
-              child: Padding(
-                padding: EdgeInsets.all(12 * s),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text('NEW KIND', style: _sans(6 * s, ink.withValues(alpha: .8), spacing: 1.4 * s)),
-                  SizedBox(height: 3 * s),
-                  Text((kindWords[stamp.label] ?? stamp.label).toUpperCase(), textAlign: TextAlign.center, maxLines: 2, style: _sans(9.5 * s, ink, weight: FontWeight.w800, spacing: .3 * s)),
-                  SizedBox(height: 2 * s),
-                  Text(date, style: _sans(6.5 * s, ink.withValues(alpha: .8), weight: FontWeight.w600, spacing: .8 * s)),
-                ]),
-              ),
-            ),
-          ),
-        ),
-      StampKind.dry => _Ring(
-          size: 62 * s,
-          ink: ink,
-          doubled: false,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('DRY', style: _sans(11 * s, ink, weight: FontWeight.w800, spacing: 2 * s)),
-            SizedBox(height: 2 * s),
-            Text(date, style: _sans(6 * s, ink, weight: FontWeight.w600, spacing: .6 * s)),
-          ]),
-        ),
-    };
-    return Semantics(
-      label: switch (stamp.kind) {
-        StampKind.place => 'Entry stamp: ${stamp.label}, ${formatDayLongYear(stamp.date)}',
-        StampKind.firstTaste => 'First taste: ${stamp.label}, ${formatDayLongYear(stamp.date)}',
-        StampKind.newKind => 'New kind: ${kindWords[stamp.label] ?? stamp.label}, ${formatDayLongYear(stamp.date)}',
-        StampKind.dry => 'Dry night, ${formatDayLongYear(stamp.date)}',
-      },
-      excludeSemantics: true,
-      child: Transform.rotate(angle: _tilt, child: body),
-    );
-  }
-}
-
-class _Ring extends StatelessWidget {
-  final double size;
-  final Color ink;
-  final Widget child;
-  final bool doubled;
-  final List<BoxShadow>? glow;
-  const _Ring({required this.size, required this.ink, required this.child, this.doubled = true, this.glow});
-  @override
-  Widget build(BuildContext context) => Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: ink, width: size * .022), boxShadow: glow),
-        padding: EdgeInsets.all(size * .05),
-        child: Container(
-          alignment: Alignment.center,
-          decoration: doubled ? BoxDecoration(shape: BoxShape.circle, border: Border.all(color: ink.withValues(alpha: .5), width: size * .009)) : null,
-          padding: EdgeInsets.all(size * .09),
-          child: child,
-        ),
-      );
-}
-
-class _OctagonPainter extends CustomPainter {
-  final Color ink;
-  final double s;
-  _OctagonPainter(this.ink, this.s);
-  Path _oct(Size size, double inset) {
-    final w = size.width - inset * 2, h = size.height - inset * 2, c = w * .29;
-    return Path()
-      ..moveTo(inset + c, inset)
-      ..lineTo(inset + w - c, inset)
-      ..lineTo(inset + w, inset + c)
-      ..lineTo(inset + w, inset + h - c)
-      ..lineTo(inset + w - c, inset + h)
-      ..lineTo(inset + c, inset + h)
-      ..lineTo(inset, inset + h - c)
-      ..lineTo(inset, inset + c)
-      ..close();
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = Paint()..style = PaintingStyle.stroke;
-    canvas.drawPath(_oct(size, 1.2 * s), p..color = ink..strokeWidth = 1.8 * s);
-    canvas.drawPath(_oct(size, 5.5 * s), p..color = ink.withValues(alpha: .5)..strokeWidth = .8 * s);
-  }
-
-  @override
-  bool shouldRepaint(_OctagonPainter old) => old.ink != ink || old.s != s;
-}
 
 // ── the surface ─────────────────────────────────────────────────────────────
 /// A passport page in the app's own material: a deep glass card with a soft amber
@@ -256,254 +98,227 @@ class _PageGround extends CustomPainter {
   bool shouldRepaint(_PageGround old) => old.bd != bd || old.glow != glow;
 }
 
-/// A page of stamps for a month or a year.
-class VisaPage extends StatelessWidget {
-  final String title; // "September 2026", "2026"
-  final List<VisaStamp> stamps;
-  final int? pageNo;
-  final double scale;
-  final int? max;
-  final String empty;
-  const VisaPage({super.key, required this.title, required this.stamps, this.pageNo, this.scale = 1, this.max, this.empty = 'No stamps yet — a new place, a first taste or a dry night earns one.'});
-
-  @override
-  Widget build(BuildContext context) {
-    final bd = context.bd;
-    final shown = max == null ? stamps : stamps.take(max!).toList();
-    final more = stamps.length - shown.length;
-    return PassportPaper(
-      padding: EdgeInsets.fromLTRB(18 * scale, 16 * scale, 18 * scale, 14 * scale),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text('STAMPS', style: _sans(8.5 * scale, bd.faint, spacing: 2.2 * scale, weight: FontWeight.w600)),
-          const Spacer(),
-          Text(title, style: _serif(17 * scale, bd.ink, italic: true)),
-        ]),
-        SizedBox(height: 8 * scale),
-        Container(height: .8, color: bd.line),
-        SizedBox(height: 14 * scale),
-        if (shown.isEmpty)
-          Padding(padding: EdgeInsets.symmetric(vertical: 22 * scale), child: Text(empty, textAlign: TextAlign.center, style: _serif(14 * scale, bd.muted, italic: true, height: 1.4)))
-        else
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8 * scale,
-            runSpacing: 6 * scale,
-            children: [
-              for (var i = 0; i < shown.length; i++)
-                Transform.translate(offset: Offset(0, ((i * 7) % 11 - 5) * scale), child: VisaStampMark(shown[i], scale: scale)),
-            ],
-          ),
-        SizedBox(height: 12 * scale),
-        Row(children: [
-          if (more > 0) Text('+ $more more', style: _sans(8.5 * scale, bd.faint, weight: FontWeight.w600, spacing: .6)),
-          const Spacer(),
-          if (pageNo != null) Text(pageNo!.toString().padLeft(2, '0'), style: _sans(8.5 * scale, bd.faint, weight: FontWeight.w600, spacing: 1)),
-        ]),
-      ]),
-    );
-  }
-}
-
-/// The counts a stretch of stamps adds up to.
-class StampTally extends StatelessWidget {
-  final List<VisaStamp> stamps;
-  final Color? textColor;
-  const StampTally(this.stamps, {super.key, this.textColor});
-  @override
-  Widget build(BuildContext context) {
-    final bd = context.bd;
-    int n(StampKind k) => stamps.where((s) => s.kind == k).length;
-    final items = [
-      (StampKind.place, n(StampKind.place), n(StampKind.place) == 1 ? 'new place' : 'new places'),
-      (StampKind.firstTaste, n(StampKind.firstTaste), n(StampKind.firstTaste) == 1 ? 'first taste' : 'first tastes'),
-      (StampKind.newKind, n(StampKind.newKind), n(StampKind.newKind) == 1 ? 'new kind' : 'new kinds'),
-      (StampKind.dry, n(StampKind.dry), n(StampKind.dry) == 1 ? 'dry night' : 'dry nights'),
-    ];
-    return Row(children: [
-      for (final (k, count, word) in items)
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Container(width: 7, height: 7, decoration: BoxDecoration(borderRadius: BorderRadius.circular(2), color: stampDot(bd, k))),
-              const SizedBox(width: 6),
-              Text('$count', style: T.serif(bd, size: 22, color: textColor)),
-            ]),
-            Text(word, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.caption(bd)),
-          ]),
-        ),
-    ]);
-  }
-}
-
-// ── the cover and the identity page ─────────────────────────────────────────
-class PassportCover extends StatelessWidget {
+/// The passport's data page: a photo slot with your initials and the rank seal
+/// over its corner, your name, rank, miles and the month you started, and the
+/// machine-readable strip at the foot — the way a real passport opens. A sheen of
+/// light crosses it once as it opens (not with reduce motion on).
+class PassportIdCard extends StatelessWidget {
+  final PassportGame game;
   final String? name;
-  const PassportCover({super.key, this.name});
-  @override
-  Widget build(BuildContext context) {
-    final bd = context.bd;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(rTile),
-      child: Container(
-        decoration: BoxDecoration(
-          color: bd.sheet,
-          borderRadius: BorderRadius.circular(rTile),
-          border: Border.all(color: bd.glassBorder),
-          gradient: RadialGradient(center: const Alignment(0, -.15), radius: .95, colors: [bd.accent.withValues(alpha: bd.dark ? .22 : .16), bd.sheet.withValues(alpha: 0)]),
-        ),
-        child: Stack(children: [
-          Positioned.fill(child: CustomPaint(painter: _PageGround(bd, false))),
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(center: const Alignment(0, -.15), radius: .9, colors: [bd.accent.withValues(alpha: bd.dark ? .2 : .14), bd.accent.withValues(alpha: 0)]),
-              ),
-            ),
-          ),
-          Center(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text('TASTE PASSPORT', style: _sans(12, bd.ink, spacing: 5, weight: FontWeight.w600)),
-              const SizedBox(height: 34),
-              // The mosaic, lit: the diary's emblem.
-              SizedBox(
-                width: 92,
-                height: 92,
-                child: GridView.count(
-                  crossAxisCount: 3,
-                  mainAxisSpacing: 6,
-                  crossAxisSpacing: 6,
-                  physics: const NeverScrollableScrollPhysics(),
-                  padding: EdgeInsets.zero,
-                  children: [
-                    for (final a in const [.18, .45, .3, .6, 1.0, .5, .3, .7, .22])
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: bd.accent.withValues(alpha: a),
-                          borderRadius: BorderRadius.circular(5),
-                          boxShadow: a >= .99 ? [BoxShadow(color: bd.accent.withValues(alpha: .6), blurRadius: 16)] : null,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 34),
-              Text('brewdiary', style: _serif(24, bd.ink, italic: true)),
-              const SizedBox(height: 8),
-              Text('places · first tastes · dry nights', style: _sans(10, bd.muted, weight: FontWeight.w500, spacing: .6)),
-            ]),
-          ),
-          if (name != null)
-            Positioned(left: 0, right: 0, bottom: 28, child: Text(name!, textAlign: TextAlign.center, style: _serif(18, bd.accentText, italic: true))),
-        ]),
-      ),
-    );
-  }
-}
-
-/// The identity page: who, since when, what you're into, the counts, and a
-/// machine-readable strip at the foot — the way a real passport ends.
-class PassportIdentity extends StatelessWidget {
-  final String? name;
-  final Passport passport;
-  final List<(String, String)> lines;
-  final bool dryTonight;
-  final bool showPlaces;
-  const PassportIdentity({super.key, required this.name, required this.passport, required this.lines, this.dryTonight = false, this.showPlaces = true});
-
-  String _mrz(String s) => s.toUpperCase().replaceAll(RegExp('[^A-Z0-9]+'), '<');
+  final String? since; // the diary's first day key
+  final int places;
+  final int dryNights;
+  const PassportIdCard({super.key, required this.game, this.name, this.since, this.places = 0, this.dryNights = 0});
 
   @override
   Widget build(BuildContext context) {
     final bd = context.bd;
-    final who = (name ?? 'The bearer').trim();
-    final parts = who.split(RegExp(r'\s+'));
-    final initials = parts.where((p) => p.isNotEmpty).take(2).map((p) => p[0].toUpperCase()).join();
-    final since = passport.since == null ? null : parseKey(passport.since!);
-    Widget field(String label, String value) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label.toUpperCase(), style: _sans(7.5, bd.faint, weight: FontWeight.w600, spacing: 1.6)),
-            const SizedBox(height: 3),
-            Text(value, style: _serif(17, bd.ink)),
-          ]),
-        );
-    Widget count(int n, String what) => Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('$n', style: _serif(28, bd.accentText)),
-            const SizedBox(height: 2),
-            Text(what.toUpperCase(), maxLines: 2, style: _sans(6.5, bd.faint, weight: FontWeight.w600, spacing: .9)),
-          ]),
-        );
-    final line1 = 'P<BWD<${_mrz(parts.length > 1 ? parts.last : who)}<<${_mrz(parts.length > 1 ? parts.sublist(0, parts.length - 1).join(' ') : '')}';
-    final line2 = 'BREWDIARY<${since?.year ?? ''}<P${passport.places}<K${passport.kinds}<D${passport.families}<N${passport.dryNights}';
-    String pad(String s) => (s.length >= 36 ? s.substring(0, 36) : s.padRight(36, '<'));
-    return PassportPaper(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+    final g = game;
+    final who = (name ?? '').trim();
+    final parts = who.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    final initials = parts.take(2).map((p) => p.characters.first.toUpperCase()).join();
+    final start = since == null ? null : parseKey(since!);
+    Widget field(String label, Widget value) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(label.toUpperCase(), style: _sans(8, bd.faint, weight: FontWeight.w600, spacing: 1.6)),
+          const SizedBox(height: 3),
+          value,
+        ]);
+    final card = StampPaper(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Text('TASTE PASSPORT', style: _sans(8.5, bd.faint, spacing: 2.2, weight: FontWeight.w600)),
+          Text('TASTE PASSPORT', style: _sans(10, bd.accentText, weight: FontWeight.w600, spacing: 2.6)),
           const Spacer(),
-          Text('brewdiary', style: _serif(14, bd.accentText, italic: true)),
+          Text('brewdiary', style: _serif(15, bd.muted, italic: true)),
         ]),
-        const SizedBox(height: 16),
-        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-          Container(
-            width: 64,
-            height: 64,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: bd.accent.withValues(alpha: .14),
-              border: Border.all(color: bd.accent.withValues(alpha: .55), width: 1.2),
-              boxShadow: [BoxShadow(color: bd.accent.withValues(alpha: bd.dark ? .25 : .12), blurRadius: 18)],
-            ),
-            child: Text(initials.isEmpty ? '·' : initials, style: _serif(26, bd.accentText)),
-          ),
-          const SizedBox(width: 16),
+        const SizedBox(height: 14),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _Photo(initials: initials, rank: g.rank.index),
+          const SizedBox(width: 22),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: _serif(26, bd.ink)),
-              if (since != null) Text('Keeping the diary since ${monthNames[since.month - 1]} ${since.year}', style: _sans(11, bd.muted, weight: FontWeight.w500, spacing: .2)),
+              field('Name', Text(who.isEmpty ? 'Your passport' : who, maxLines: 1, overflow: TextOverflow.ellipsis, style: _serif(26, bd.ink, height: 1.05))),
+              const SizedBox(height: 10),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(flex: 3, child: field('Rank', Text(g.rank.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: _serif(18, bd.accentText, italic: true)))),
+                const SizedBox(width: 8),
+                Expanded(flex: 2, child: field('Miles', CountUp(g.miles, style: _serif(18, bd.ink).copyWith(fontFeatures: T.tnum)))),
+              ]),
+              const SizedBox(height: 10),
+              field('Since', Text(start == null ? 'a fresh passport' : '${monthNames[start.month - 1]} ${start.year}', style: _serif(17, bd.ink))),
             ]),
           ),
         ]),
-        if (dryTonight) ...[
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(color: bd.accent.withValues(alpha: .14), borderRadius: BorderRadius.circular(rCtl), border: Border.all(color: bd.accent.withValues(alpha: .45))),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Text('TONIGHT', style: _sans(9, bd.accentText.withValues(alpha: .75), weight: FontWeight.w700, spacing: 2)),
-              const SizedBox(width: 10),
-              Text('Nothing with alcohol', style: _sans(13, bd.accentText, weight: FontWeight.w600, spacing: .2)),
-            ]),
+        const SizedBox(height: 16),
+        MrzStrip(passportMrz(name: who, rank: g.rank.title, miles: g.miles, tastes: g.families, places: places, dryNights: dryNights, since: since)),
+      ]),
+    );
+    return _Sheen(child: card);
+  }
+}
+
+/// The photo slot: your initials on fine engraved lines, the rank seal on the corner.
+class _Photo extends StatelessWidget {
+  final String initials;
+  final int rank;
+  const _Photo({required this.initials, required this.rank});
+  @override
+  Widget build(BuildContext context) {
+    final bd = context.bd;
+    return SizedBox(
+      width: 84,
+      height: 104,
+      child: Stack(clipBehavior: Clip.none, children: [
+        Positioned.fill(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: CustomPaint(
+              painter: _Hatch(bd.accent.withValues(alpha: bd.dark ? .10 : .14)),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: bd.accent.withValues(alpha: bd.dark ? .07 : .06),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: bd.lineStrong),
+                ),
+                child: Center(child: Text(initials.isEmpty ? '·' : initials, style: _serif(40, bd.accentText))),
+              ),
+            ),
           ),
-        ],
-        const SizedBox(height: 16),
-        Container(height: .8, color: bd.line),
-        const SizedBox(height: 14),
-        for (final (k, v) in lines) field(k, v),
-        if (lines.isEmpty && !dryTonight) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Log a few more drinks and this page fills in.', style: _serif(15, bd.muted, italic: true))),
-        const SizedBox(height: 4),
-        Row(children: [
-          if (showPlaces) count(passport.places, passport.places == 1 ? 'place' : 'places'),
-          count(passport.kinds, 'kinds of 8'),
-          count(passport.families, 'drinks met'),
-          count(passport.dryNights, 'dry nights'),
-        ]),
-        const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-          decoration: BoxDecoration(color: bd.line, borderRadius: BorderRadius.circular(6)),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text('${pad(line1)}\n${pad(line2)}', style: _sans(11, bd.muted, weight: FontWeight.w500, spacing: 1.6).copyWith(height: 1.45, fontFeatures: const [FontFeature.tabularFigures()])),
+        ),
+        Positioned(
+          right: -16,
+          bottom: -14,
+          child: Container(
+            decoration: BoxDecoration(shape: BoxShape.circle, color: bd.sheet),
+            padding: const EdgeInsets.all(2),
+            child: RankEmblem(rank, size: 42),
           ),
         ),
       ]),
+    );
+  }
+}
+
+class _Hatch extends CustomPainter {
+  final Color color;
+  const _Hatch(this.color);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = color
+      ..strokeWidth = .7;
+    for (var x = -size.height; x < size.width; x += 5) {
+      canvas.drawLine(Offset(x, size.height), Offset(x + size.height, 0), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Hatch o) => o.color != color;
+}
+
+/// A band of light crossing the card once, like tilting a laminated page.
+class _Sheen extends StatefulWidget {
+  final Widget child;
+  const _Sheen({required this.child});
+  @override
+  State<_Sheen> createState() => _SheenState();
+}
+
+class _SheenState extends State<_Sheen> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1700));
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (!context.reduceMotion) _c.forward();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bd = context.bd;
+    return AnimatedBuilder(
+      animation: _c,
+      child: widget.child,
+      builder: (context, child) {
+        final t = Curves.easeInOutCubic.transform(((_c.value - .15) / .85).clamp(0.0, 1.0));
+        if (t <= 0 || t >= 1) return child!;
+        return CustomPaint(foregroundPainter: _SheenPainter(t, bd.dark ? Colors.white.withValues(alpha: .09) : bd.accent.withValues(alpha: .16)), child: child);
+      },
+    );
+  }
+}
+
+class _SheenPainter extends CustomPainter {
+  final double t;
+  final Color color;
+  const _SheenPainter(this.t, this.color);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = Offset.zero & size;
+    final x = -.5 + 2 * t;
+    canvas.clipRRect(RRect.fromRectAndRadius(r, const Radius.circular(rTile)));
+    canvas.drawRect(
+      r,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment(-1 + x * 2, -1),
+          end: Alignment(x * 2, 1),
+          colors: [color.withValues(alpha: 0), color, color.withValues(alpha: 0)],
+          stops: const [.35, .5, .65],
+        ).createShader(r),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SheenPainter o) => o.t != t || o.color != color;
+}
+
+/// The two lines of the machine-readable zone, 40 characters each: name, then
+/// rank, miles, tastes and — where given — places, dry nights and the month you began. Letters a
+/// strip can't print (any script but A–Z) fall back to TRAVELLER.
+(String, String) passportMrz({String? name, required String rank, required int miles, required int tastes, int? places, int? dryNights, String? since}) {
+  String clean(String s) => s.toUpperCase().replaceAll(RegExp('[^A-Z0-9]+'), '<').replaceAll(RegExp('^<+|<+\$'), '');
+  String pad(String s) => s.length >= 40 ? s.substring(0, 40) : s.padRight(40, '<');
+  final parts = (name ?? '').trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+  var surname = parts.isEmpty ? '' : clean(parts.last);
+  var given = parts.length > 1 ? clean(parts.sublist(0, parts.length - 1).join(' ')) : '';
+  if (surname.isEmpty) {
+    surname = 'TRAVELLER';
+    given = '';
+  }
+  final yymm = since == null || since.length < 7 ? '' : '${since.substring(2, 4)}${since.substring(5, 7)}';
+  return (
+    pad('P<BWD$surname<<$given'),
+    pad('${clean(rank)}<<${miles.toString().padLeft(5, '0')}M<${tastes}T<${places == null ? '' : '${places}P<'}${dryNights == null ? '' : '${dryNights}D<'}$yymm'),
+  );
+}
+
+/// The machine-readable strip, in mono on a faint band.
+class MrzStrip extends StatelessWidget {
+  final (String, String) lines;
+  const MrzStrip(this.lines, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final bd = context.bd;
+    return ExcludeSemantics(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+        decoration: BoxDecoration(color: bd.ink.withValues(alpha: bd.dark ? .05 : .045), borderRadius: BorderRadius.circular(6)),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text('${lines.$1}\n${lines.$2}', style: T.rawMono(12, bd.muted, spacing: 1.2, height: 1.5)),
+        ),
+      ),
     );
   }
 }
