@@ -47,7 +47,7 @@ The bar app is a new window onto the same database. The house rules in `CLAUDE.m
 
 | Rule | What it means here |
 | --- | --- |
-| **Nothing rewards drinking more** | No upsell prompts, no "another round?", no per-guest drink counts shown to staff, no happy-hour engine, no staff sales leaderboard. AI tips suggest what fits a guest's taste and always include an alcohol-free option. |
+| **Product rules open until launch** (Dec 2026) | The old "nothing rewards drinking more" line is retired by the maintainer: offers, cashback and happy hours are built (062), each market's rules are decided before launching there. Still no per-guest drink counts shown to staff and no staff sales leaderboard (people, not prices). AI tips suggest what fits a guest's taste and include an alcohol-free option. |
 | **A guest can never write their own reward** | Spend, visits and perk claims stay staff-recorded through server functions. Closing a tab records spend on the server; the guest's phone never does. |
 | **A guest's diary never reaches a venue** | No bar-facing function joins `entries`. Staff see first-party history (what the guest had *here*) and a taste summary only if the guest pushes one, for one visit. |
 | **No cross-venue reads** | Nothing takes two venue ids for guest data, not even for one owner's group of venues. |
@@ -325,13 +325,13 @@ That is the lawful version of the question (M12.6).
 ### M0 — Foundations
 
 - [x] **M0.1** Scaffold the Flutter app in `mobile-bar/` (Android + iOS) with the same toolchain and lints as `test_m_app`.
-- [x] **M0.2** App id, name and icons (D17). Android 12+ / iOS 17+ like the user app; phones portrait, tablets rotate.
+- [x] **M0.2** App id, name and icons (D17). Android 12+ / iOS 17+ like the user app; phones portrait, tablets rotate. *(30 Dec: its own icon — adaptive with a themed layer on Android, every iOS size, made by `tool/gen-icons.mjs` — a dark launch screen on both, and long-press shortcuts by role.)*
 - [x] **M0.3** Config like `test_m_app/lib/config.dart`: `--dart-define-from-file=env.json`, anon key only, `SITE_URL` for server routes, `env.example.json`, `env.json` git-ignored.
 - [x] **M0.4** No demo mode: without env the app opens a "not connected yet" page. The seeded venue lives only in the tests (`test/support/fake_backend.dart`) for screenshots and golden tests. (No offline-only production mode: a venue app without the database isn't useful.)
 - [x] **M0.5** Shared core (D1): `packages/brewdiary_core` — dates, money (`₹1,23,456`; currency from the venue), the jurisdiction mirror, drink canonicalisation, menus — used by both apps, with the parity tests.
-- [~] **M0.6** Theme: reuse the liquid-glass tokens (`test_m_app/lib/ui/theme.dart`), fonts (Hanken Grotesk, Newsreader), Phosphor icons. Add staff tokens: status colours with shapes and labels, a station type scale, and a reduced-blur mode for cheap tablets. *(Done: tokens, fonts, icons, status tones. Left: station type scale, reduced blur.)*
-- [~] **M0.7** Data plumbing like `test_m_app/lib/data/base.dart` (`db`, `Rev`, `rows()`), plus a realtime helper and the outbox (M13.3). *(Done: `Backend` with the Supabase implementation and an in-memory test stand-in, `Rev` signals. Left: realtime, outbox.)*
-- [~] **M0.8** Shell: role-based navigation; phone tabs and tablet station layouts; states for loading, empty, offline, "couldn't reach brewdiary" with retry, and "your role can't do this". *(Done: phone tabs by capability, loading/empty/retry. Left: tablet station layouts, offline state.)*
+- [~] **M0.6** Theme: reuse the liquid-glass tokens (`test_m_app/lib/ui/theme.dart`), fonts (Hanken Grotesk, Newsreader), Phosphor icons. Add staff tokens: status colours with shapes and labels, a station type scale, and a reduced-blur mode for cheap tablets. *(Done: tokens, fonts, icons, status tones; since 29 Dec one shared copy for both apps in `packages/brewdiary_ui`, and "Lighter glass" (reduced blur) in More. Left: station type scale.)*
+- [~] **M0.7** Data plumbing like `test_m_app/lib/data/base.dart` (`db`, `Rev`, `rows()`), plus a realtime helper and the outbox (M13.3). *(Done: `Backend` with the Supabase implementation and an in-memory test stand-in, `Rev` signals; the realtime helper `lib/data/live.dart` (060). Left: the outbox.)*
+- [~] **M0.8** Shell: role-based navigation; phone tabs and tablet station layouts; states for loading, empty, offline, "couldn't reach brewdiary" with retry, and "your role can't do this". *(Done: phone tabs by capability, loading/empty/retry; tabs built when first opened; opens on the last-known venues with no signal; screens reopen on their last answer. Left: tablet station layouts, an offline line.)*
 - [ ] **M0.9** Translation scaffolding (English first); number and date formats from the venue's country.
 - [ ] **M0.10** Crash reporting with no personal data (choose a provider); off in tests.
 - [x] **M0.11** CI: `flutter analyze` + `flutter test` jobs for `mobile-bar` and `test_m_app` (fixes 1.4 #8).
@@ -394,7 +394,7 @@ That is the lawful version of the question (M12.6).
 - [x] **M4.6** Repeat a line only when the guest asks. It is never offered as a prompt. *(There is no repeat prompt anywhere.)*
 - [x] **M4.7** Move lines between seats and tabs, merge tabs, hand a tab to another server. *(058: Split by item moves lines or a seat onto a new check; Bring a tab in; Hand over.)*
 - [ ] **M4.8** Tab flag "no more alcohol tonight" (D10): blocks alcoholic lines on that tab only; ends with the tab.
-- [ ] **M4.9** Realtime: new lines reach the stations within about a second; offline lines queue (M13.3).
+- [~] **M4.9** Realtime: new lines reach the stations within about a second; offline lines queue (M13.3). *(29 Dec, 060: `venue_signals` + `lib/data/live.dart` — lines, tabs, phone orders, table calls, waitlist, door, menu and bookings arrive live; polling once a minute while the line is open. Offline queue next.)*
 - [ ] **M4.10** A linked guest's lines become this venue's first-party history for them (feeds "usuals here", M7.4).
 
 ### M5 — Bar screen and kitchen screen
@@ -406,7 +406,7 @@ That is the lawful version of the question (M12.6).
 - [ ] **M5.5** Expo view for restaurants: every station, assemble and run.
 - [ ] **M5.6** "Ready" pings the server (push and in-app).
 - [ ] **M5.7** Printer fallback: bar and kitchen ticket printers where there's no screen.
-- [ ] **M5.8** Sound and haptics on a new ticket; brightness settings for a dark bar.
+- [~] **M5.8** Sound and haptics on a new ticket; brightness settings for a dark bar. *(30 Dec: a buzz and a chime on a new ticket, the chime switchable per station on each tablet. Left: brightness.)*
 - [~] **M5.9** Bartender tools: spec cards (recipe, glass, garnish, method), batch recipes, prep lists (syrups, garnish). *(058: spec cards on each menu item, shown from the station; batch recipes and prep lists next.)*
 
 ### M6 — Bill, pay, close, cash-up
@@ -482,11 +482,14 @@ That is the lawful version of the question (M12.6).
 - [x] **M11.1** DB: `reservations` (in-app or phone booking; party size, time, duration, area, table, notes; status booked / confirmed / arrived / seated / no-show / cancelled). *(058: `reservations`, without "confirmed" or areas yet; phone wiped after a day, name after 30.)*
 - [x] **M11.2** Host screen: today's bookings on a timeline, clashes, seat from a booking. *(058: Bookings screen (a list by night, clashes flagged), next booking on a free table, Seat them now.)*
 - [ ] **M11.3** Contact data (D9): in-app bookings use push; phone numbers live only on the booking and are deleted automatically.
-- [~] **M11.4** Waitlist: add, quoted wait, notify (push for app users; SMS/WhatsApp needs a provider), seat. *(Host waitlist: name or "party of 4", quote, seat, gone — forgets names within a day. Notify-by-push next.)*
+- [~] **M11.4** Waitlist: add, quoted wait, notify (push for app users; SMS/WhatsApp needs a provider), seat. *(Host waitlist: name or "party of 4", quote, seat, gone — forgets names within a day. 061: guests join from the place's page in the app; **Ready** tells their phone (the calendar card, polled while the app is open). Push when the app is closed is next.)*
 - [ ] **M11.5** Deposits and no-show fees: blocked on payments.
 - [~] **M11.6** Door: a live headcount against the licensed capacity; an ID-check tally (passed/refused counts only, with no photo, date of birth or ID number). *(052: the shared headcount, in/out and groups, amber at 90% and red at full, undo; the ID tally is next.)*
 - [ ] **M11.7** Events: tonight's room, venue-hosted plans (docs/12 §7.7), guest lists with host approval (007). A listing, never an offer.
-- [ ] **M11.8** Book from the user app (M17.8).
+- [x] **M11.8** Book from the user app (M17.8). *(061: an "Asking to book" list — Confirm, or Can't do it with a reason the guest sees; or the place lets bookings confirm themselves. The guest's display name, never a phone number; an occasion only if they gave one.)*
+- [x] **M11.10** Running late (062): the guest says "running 15 min late" on tonight's booking; the host sees it on the Bookings list.
+- [x] **M11.11** Offers and cashback (062): More → *Offers & cashback* — discounts and cashback (credit with a date to spend it by), happy hours on the place's clock, an end date, how each did, the credit book, goodwill credit. At the bill: the guest's card, an offer, their credit — worked out by the server. `docs/20`.
+- [x] **M11.9** Your page and guest feedback (061): about, a price band, highlights from a fixed list, hours, bookings and queue switches (More → Your page); a private, anonymous-unless-named word from guests who were there lately, with a reply (More → Guest feedback). Never public, never rewarded. `docs/19`.
 
 ### M12 — Manager: live board, reports, insights
 
@@ -554,7 +557,7 @@ That is the lawful version of the question (M12.6).
 - [x] **M17.5** Guest code / "my card" QR (M7.2).
 - [x] **M17.6** Table requests: call staff, bill please, water. *(Call staff, bill please, water — once however often it's tapped.)*
 - [ ] **M17.7** "My tab" (your own lines only), a receipts inbox with "add to diary", send a split to Split.
-- [ ] **M17.8** Book a table from the venue's page. Discover stays a directory, never an offer.
+- [x] **M17.8** Book a table from the venue's page. Discover stays a directory, never an offer. *(061: Discover → a place's page (hours on its own clock, price band, highlights) → Book a table / Join the queue; Going out lists tables, the queue and replies; the calendar shows the next table, "your table is ready" and "How was it?". Website page still to do.)*
 - [ ] **M17.9** Data rights: tabs, receipts, bookings, table links and taste shares in export and deletion (and fix 1.4 #6).
 - [ ] **M17.10** Parity: each guest-side feature on both the website and the Flutter app.
 

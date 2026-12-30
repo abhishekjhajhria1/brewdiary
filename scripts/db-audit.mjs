@@ -923,6 +923,88 @@ try {
     ok("a counter holds pickup points, never tables", vt && /new\.kind <> 'pickup'/.test(vt.d));
   }
 
+  // ── live service: a signal, never data (060) ──
+  if (!have.includes("venue_signals")) {
+    console.log("  ~ live service (060) not applied — skipping");
+  } else {
+    console.log("\n── live service: a signal the bar's screen hears, never data (060) ──");
+    const cols = (await all(`select column_name c from information_schema.columns where table_schema = 'public' and table_name = 'venue_signals' order by ordinal_position`)).map((r) => r.c);
+    ok("venue_signals holds a venue, a topic and a time — no guest, item, amount or staff member", cols.join(",") === "venue_id,topic,changed_at", `— ${cols.join(",")}`);
+    const sw = await all(`select policyname from pg_policies where schemaname = 'public' and tablename = 'venue_signals' and cmd <> 'SELECT'`);
+    ok("venue_signals: NO client write policy (the trigger writes it)", sw.length === 0, `— found ${sw.map((x) => x.policyname).join(", ")}`);
+    const sr = await one(`select qual from pg_policies where schemaname = 'public' and tablename = 'venue_signals' and cmd = 'SELECT'`);
+    ok("venue_signals: only that venue's active staff can hear it", sr && /is_venue_staff\(venue_id, auth\.uid\(\)\)/.test(sr.qual ?? ""));
+    const tf = await one(`select p.prosecdef sd, p.proconfig::text cfg from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'touch_venue_signal'`);
+    ok("touch_venue_signal(): SECURITY DEFINER with a pinned search_path", tf && tf.sd && /search_path=public/.test(tf.cfg ?? ""));
+    const trg = (await all(`select c.relname t from pg_trigger g join pg_class c on c.oid = g.tgrelid join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and not g.tgisinternal and g.tgname = c.relname || '_signal'`)).map((r) => r.t);
+    for (const t of ["order_lines", "tabs", "order_requests", "table_calls", "waitlist", "door_events", "venue_menu_items", "reservations",
+                     ...(have.includes("venue_feedback") ? ["venue_feedback"] : [])]) {
+      ok(`${t}: a change pings its venue's live signal`, trg.includes(t), "— trigger MISSING");
+    }
+  }
+
+  // ── going out: a place's page, app bookings, the queue, a word after (061) ──
+  if (!fns.includes("request_booking")) {
+    console.log("  ~ going out (061) not applied — skipping");
+  } else {
+    console.log("\n── going out: a place's page, a table from the app, the queue, a word after (061) ──");
+    for (const f of ["venue_page", "request_booking", "my_bookings", "cancel_my_booking", "answer_booking", "join_queue", "my_queue",
+                     "leave_queue", "feedback_due", "leave_feedback", "my_feedback", "venue_feedback_list", "reply_feedback", "been_here_lately"]) {
+      ok(`fn ${f}()`, fns.includes(f), "— MISSING");
+    }
+    const sw = await one(`select count(*)::int n from information_schema.columns where table_schema = 'public' and table_name = 'venues'
+      and column_name in ('bookings_open', 'bookings_auto', 'queue_open') and column_default = 'false'`);
+    ok("app bookings, auto-confirm and the phone queue all start OFF", sw && sw.n === 3);
+    const vp = await one(`select pg_get_functiondef('public.venue_page(text)'::regprocedure) d`);
+    ok("venue_page(): never joins the private perk cards (offers are public since 062)", vp && !/venue_perks/.test(vp.d));
+    ok("venue_page(): only verified places in a researched country (like Discover)", vp && /v\.verified/.test(vp.d) && /jurisdiction_policy/.test(vp.d));
+    const fr = await one(`select relrowsecurity r from pg_class where oid = 'public.venue_feedback'::regclass`);
+    ok("venue_feedback: RLS on", fr && fr.r);
+    const fp = await all(`select policyname from pg_policies where schemaname = 'public' and tablename = 'venue_feedback'`);
+    ok("venue_feedback: NO policy at all — only its functions read or write it", fp.length === 0, `— found ${fp.map((x) => x.policyname).join(", ")}`);
+    const fl = await all(`select a.attname from pg_proc p, unnest(p.proargnames) with ordinality a(attname, n)
+      where p.proname = 'venue_feedback_list' and p.pronamespace = 'public'::regnamespace`);
+    ok("venue_feedback_list(): never returns who wrote it (no author column)", fl.length > 0 && !fl.some((x) => /author|user|handle/.test(x.attname)));
+    const lf = await one(`select pg_get_functiondef('public.leave_feedback(uuid,text,text,text,boolean)'::regprocedure) d`);
+    ok("leave_feedback(): only after being there (been_here_lately)", lf && /been_here_lately/.test(lf.d));
+    ok("leave_feedback(): earns nothing (no point_events, no perk)", lf && !/point_events|perk/.test(lf.d));
+    const gt = (await all(`select tgname from pg_trigger where not tgisinternal and tgname in ('reservations_who_guard', 'waitlist_who_guard')`)).map((r) => r.tgname);
+    ok("only the guest puts a booking or a queue place in their own name (two guards)", gt.length === 2, `— have ${gt.join(", ")}`);
+  }
+
+  // ── running late, offers, cashback as credit with a date to spend it by (062) ──
+  if (!fns.includes("settle_tab")) {
+    console.log("  ~ offers and cashback (062) not applied — skipping");
+  } else {
+    console.log("\n── running late, offers, and cashback with a date to spend it by (062) ──");
+    for (const f of ["running_late", "save_offer", "set_offer_active", "venue_offers_public", "offer_live", "offers_cover_alcohol", "my_wallet",
+                     "bill_offers", "bill_math", "bill_preview", "settle_tab", "goodwill_credit", "venue_offer_stats", "venue_credit_totals",
+                     "credit_left", "wallet_balance", "guest_from_code"]) {
+      ok(`fn ${f}()`, fns.includes(f), "— MISSING");
+    }
+    for (const t of ["wallet_credits", "wallet_spends", "offer_uses"]) {
+      const r = await one(`select relrowsecurity r from pg_class where oid = 'public.${t}'::regclass`);
+      ok(`${t}: RLS on`, r && r.r);
+      const pol = await all(`select policyname from pg_policies where schemaname = 'public' and tablename = '${t}'`);
+      ok(`${t}: NO policy — a guest can never write (or read) credit directly`, pol.length === 0, `— found ${pol.map((x) => x.policyname).join(", ")}`);
+    }
+    const vo = await all(`select cmd from pg_policies where schemaname = 'public' and tablename = 'venue_offers'`);
+    ok("venue_offers: staff read only — every write goes through save_offer()", vo.length > 0 && vo.every((p) => p.cmd === "SELECT"), `— ${vo.map((p) => p.cmd).join(", ")}`);
+    const st = await one(`select pg_get_functiondef('public.settle_tab(uuid,jsonb,numeric,text,uuid,numeric)'::regprocedure) d`);
+    ok("settle_tab(): the server works out the bill (bill_math), staff never type an amount off", st && /bill_math/.test(st.d));
+    ok("settle_tab(): the guest is found by their card (guest_from_code), never by a raw id", st && /guest_from_code/.test(st.d));
+    ok("settle_tab(): nobody settles their own bill with an offer or credit", st && /guest = auth\.uid\(\)/.test(st.d));
+    const bm = await one(`select pg_get_functiondef('public.bill_math(uuid,uuid,uuid,numeric)'::regprocedure) d`);
+    ok("bill_math(): an offer covers alcohol only where the law allows it (offers_cover_alcohol)", bm && /offers_cover_alcohol/.test(bm.d));
+    for (const f of ["public.wallet_balance(uuid,uuid)", "public.bill_math(uuid,uuid,uuid,numeric)", "public.guest_from_code(text)", "public.credit_left(uuid)"]) {
+      const g = await one(`select has_function_privilege('authenticated', '${f}'::regprocedure, 'execute') a`);
+      ok(`${f.replace("public.", "")}: no app can call it (it would tell anyone anyone's balance)`, g && g.a === false);
+    }
+    const lc = await one(`select 1 x from information_schema.columns where table_schema = 'public' and table_name = 'reservations' and column_name = 'late_min'`);
+    ok("reservations.late_min: the guest's running-late note", !!lc);
+  }
+
   // Supabase keeps extensions (pgcrypto…) in the `extensions` schema. A public function
   // pinned to search_path=public that calls one unqualified works on a laptop and fails
   // in production. None may.

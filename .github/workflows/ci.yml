@@ -68,6 +68,9 @@ jobs:
           - dir: packages/brewdiary_core   # the shared pure-Dart logic + parity tests
             analyze: dart analyze
             test: dart test
+          - dir: packages/brewdiary_ui     # the shared look: tokens, widgets, motion (both apps)
+            analyze: flutter analyze
+            test: flutter test
           - dir: test_m_app                # the guest app
             analyze: flutter analyze
             test: flutter test

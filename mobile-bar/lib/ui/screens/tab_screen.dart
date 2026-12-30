@@ -43,6 +43,7 @@ class TabScreen extends StatelessWidget {
           onRefresh: () async => floorRev.bump(),
           children: [
             Loader<(List<OrderLine>, ServiceTab?, String?)>(
+              cacheKey: 'tab:$tabId',
               load: () async {
                 final lines = await Backend.i.tabLines(tabId);
                 final tab = (await Backend.i.openTabs(venue.id)).where((t) => t.id == tabId).firstOrNull;
@@ -351,7 +352,28 @@ class _SettleState extends State<_Settle> {
   final _tip = TextEditingController();
   bool _busy = false;
 
+  // Offers and credit (062): the guest's card, an offer, their credit — the server works
+  // out the numbers; staff never type an amount off.
+  final _code = TextEditingController();
+  String? _guestCode;
+  List<Offer> _offers = const [];
+  String? _offerId;
+  bool _useCredit = false;
+  BillPreview? _preview;
+  String? _offerError;
+
   static String _fmt(double x) => x == x.roundToDouble() ? x.toStringAsFixed(0) : x.toStringAsFixed(2);
+
+  double get _due => _preview?.due ?? widget.total;
+  bool get _special => _guestCode != null || _offerId != null;
+
+  @override
+  void initState() {
+    super.initState();
+    Backend.i.billOffers(widget.tabId).then((o) {
+      if (mounted) setState(() => _offers = o);
+    }).catchError((_) {});
+  }
 
   @override
   void dispose() {
@@ -359,11 +381,39 @@ class _SettleState extends State<_Settle> {
       p.amount.dispose();
     }
     _tip.dispose();
+    _code.dispose();
     super.dispose();
   }
 
+  Future<void> _rework() async {
+    if (!_special) {
+      setState(() {
+        _preview = null;
+        _offerError = null;
+      });
+      _split(_ways);
+      return;
+    }
+    try {
+      final p = await Backend.i.billPreview(widget.tabId, guestCode: _guestCode, offerId: _offerId, useCredit: _useCredit ? widget.total : 0);
+      if (!mounted) return;
+      setState(() {
+        _preview = p;
+        _offerError = p.offerOk ? null : p.why;
+      });
+      _split(_ways);
+    } on BackendError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _offerError = e.message;
+        _guestCode = null;
+        _preview = null;
+      });
+    }
+  }
+
   void _split(int n) {
-    final shares = splitEven(widget.total, n);
+    final shares = splitEven(_due, n);
     for (final p in _parts) {
       p.amount.dispose();
     }
@@ -377,9 +427,72 @@ class _SettleState extends State<_Settle> {
   Widget build(BuildContext context) {
     final bd = context.bd;
     final paid = _parts.fold<double>(0, (s, p) => s + (double.tryParse(p.amount.text.trim()) ?? 0));
-    final diff = paid - widget.total;
+    final diff = paid - _due;
+    final cur = widget.venue.currency;
+    final pv = _preview;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Total ${money(widget.total, widget.venue.currency)}', style: T.sans(bd, size: 16, weight: FontWeight.w600)),
+      Text('GUEST\'S CARD · OFFERS', style: T.label(bd)),
+      const SizedBox(height: S.xs),
+      Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Expanded(child: LineField(controller: _code, label: 'The code on their card (optional)', hint: 'K7P2QX', caps: TextCapitalization.characters, maxLength: 6)),
+        const SizedBox(width: S.s),
+        TextAction(_guestCode == null ? 'Check' : 'Clear', accent: _guestCode == null, onTap: () {
+          setState(() {
+            if (_guestCode == null) {
+              _guestCode = _code.text.trim().isEmpty ? null : _code.text.trim().toUpperCase();
+            } else {
+              _guestCode = null;
+              _useCredit = false;
+              _code.clear();
+            }
+          });
+          _rework();
+        }),
+      ]),
+      if (pv?.guestName != null) ...[
+        const SizedBox(height: S.xs),
+        Text(
+          pv!.creditAvailable > 0
+              ? '${pv.guestName}\'s card · ${money(pv.creditAvailable, cur, round: false)} credit here${pv.creditExpires == null ? '' : ', ${creditExpiryWords(pv.creditExpires!, DateTime.now())}'}'
+              : '${pv.guestName}\'s card · no credit here yet',
+          style: T.caption(bd),
+        ),
+        if (pv.creditAvailable > 0)
+          SettingRow(
+            title: 'Use their credit',
+            hint: 'Up to ${money(pv.creditAvailable, cur, round: false)}, the soonest to run out first',
+            trailing: BdToggle(on: _useCredit, label: 'Use their credit', onChanged: (on) {
+              setState(() => _useCredit = on);
+              _rework();
+            }),
+          ),
+      ],
+      if (_offers.isNotEmpty) ...[
+        const SizedBox(height: S.s),
+        Wrap(spacing: S.s, runSpacing: S.s, children: [
+          for (final o in _offers)
+            BdChip('${o.headline(cur)} · ${o.title}', icon: o.isCashback ? Ph.wallet : Ph.tag, active: _offerId == o.id, onTap: () {
+              setState(() => _offerId = _offerId == o.id ? null : o.id);
+              _rework();
+            }),
+        ]),
+      ],
+      if (_offerError != null) ...[
+        const SizedBox(height: S.xs),
+        Text(_offerError!, style: T.sans(bd, size: 13, color: bd.tone(Tone.late))),
+      ],
+      const SizedBox(height: S.m),
+      if (pv != null && (pv.discount > 0 || pv.creditUsed > 0)) ...[
+        _Line('Total', money(pv.subtotal, cur, round: false)),
+        if (pv.discount > 0) _Line(pv.alcoholCovered ? 'Offer' : 'Offer (food and soft drinks)', '− ${money(pv.discount, cur, round: false)}'),
+        if (pv.creditUsed > 0) _Line('Their credit', '− ${money(pv.creditUsed, cur, round: false)}'),
+      ],
+      Text('Due ${money(_due, cur, round: false)}', style: T.sans(bd, size: 16, weight: FontWeight.w600)),
+      if (pv != null && pv.cashback > 0)
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text('${money(pv.cashback, cur, round: false)} goes back to ${pv.guestName ?? 'their card'} as credit${pv.creditDays == null ? '' : ', to spend within ${pv.creditDays} days'}.', style: T.caption(bd, color: bd.tone(Tone.good))),
+        ),
       const SizedBox(height: S.m),
       Text('Split evenly', style: T.label(bd)),
       const SizedBox(height: S.s),
@@ -408,7 +521,19 @@ class _SettleState extends State<_Settle> {
             if ((double.tryParse(p.amount.text.trim()) ?? 0) > 0) {'method': p.method, 'amount': double.parse(p.amount.text.trim())},
         ];
         final tip = double.tryParse(_tip.text.trim());
-        final ok = await runAction(this.context, () => Backend.i.closeTab(widget.tabId, payments, tip: tip), done: 'Closed. Thank you.');
+        final special = _special || _useCredit;
+        BillPreview? done;
+        final ok = await runAction(
+          this.context,
+          special
+              ? () async => done = await Backend.i.settleTab(widget.tabId, payments, tip: tip, guestCode: _guestCode, offerId: _offerId, useCredit: _preview?.creditUsed ?? 0)
+              : () => Backend.i.closeTab(widget.tabId, payments, tip: tip),
+          done: special ? null : 'Closed. Thank you.',
+        );
+        if (ok && done != null && mounted) {
+          final d = done!;
+          toast(this.context, d.cashback > 0 ? 'Closed. ${money(d.cashback, cur, round: false)} back to ${d.guestName ?? 'their card'} as credit.' : 'Closed. Thank you.', tone: ToastTone.success);
+        }
         if (!mounted) return;
         setState(() => _busy = false);
         if (ok) Navigator.pop(this.context, true);
@@ -419,28 +544,20 @@ class _SettleState extends State<_Settle> {
   }
 }
 
-/// India's menu mark: a square with a dot, green for veg, brown for non-veg — plus a word
-/// for screen readers.
-class DietMark extends StatelessWidget {
-  final String diet;
-  const DietMark(this.diet, {super.key});
+/// A line of the bill's sums.
+class _Line extends StatelessWidget {
+  final String label;
+  final String value;
+  const _Line(this.label, this.value);
   @override
   Widget build(BuildContext context) {
     final bd = context.bd;
-    final color = switch (diet) {
-      'veg' || 'vegan' => bd.tone(Tone.good),
-      'egg' => bd.tone(Tone.wait),
-      _ => bd.tone(Tone.late),
-    };
-    return Semantics(
-      label: switch (diet) { 'veg' => 'vegetarian', 'vegan' => 'vegan', 'egg' => 'contains egg', _ => 'non-vegetarian' },
-      child: Container(
-        width: 14,
-        height: 14,
-        decoration: BoxDecoration(border: Border.all(color: color, width: 1.4), borderRadius: BorderRadius.circular(2)),
-        alignment: Alignment.center,
-        child: Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: diet == 'non_veg' ? BoxShape.rectangle : BoxShape.circle)),
-      ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Row(children: [
+        Expanded(child: Text(label, style: T.body(bd, color: bd.muted))),
+        Text(value, style: T.body(bd).copyWith(fontFeatures: T.tnum)),
+      ]),
     );
   }
 }

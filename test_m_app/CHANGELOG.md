@@ -3,6 +3,79 @@
 What changed in `test_m_app/`, newest first, and the goal behind each change. The plan for what comes
 next is [`IMPROVEMENTS.md`](IMPROVEMENTS.md).
 
+## 30 December 2026 (later) — the taste passport, redrawn
+
+- **Real stamps** (`lib/ui/widgets/stamps.dart`): every kind of mile has its own rubber stamp —
+  a ringed entry stamp with the place round the rim, a framed first taste, an octagon for a new kind,
+  a small moon for a dry night, a ticket for a quest, a scalloped seal for a finished set, a sunburst
+  for the season. Each is a little worn where the ink didn't take and tilted by its own key, so it
+  always lands the same way; gilded first tastes are struck in foil with a glint.
+- **A visa page** of your latest stamps, scattered in the order they were struck; the newest comes
+  down on the page as it opens (still with reduce motion on). Tap any stamp to see it up close.
+- **The stamp book**: every stamp, a page per month, oldest first like a real passport — swipe to
+  turn a page (it swings on the spine), or use the arrows; the list view is one tap away.
+- **The data page** at the top: a photo slot with your initials and the rank seal on its corner,
+  name, rank, miles and since, the machine-readable strip at the foot, on engraved paper; a sheen of
+  light crosses it once as it opens.
+- The calendar's passport card shows the month's newest stamps; the share poster is on the same
+  engraved paper, with a strip that carries only your rank, miles and tastes.
+- The old unused stamp widgets in `passport.dart` are gone; `stamps.dart` replaces them.
+
+## 30 December 2026 — your year, reminders that matter, shortcuts
+
+- **Your year, as a story** (`lib/ui/screens/year_story.dart`, rules in `brewdiary_core/year_story.dart`):
+  full-screen pages — nights logged, the drink of the year, places, mood words, the year's mosaic sweeping
+  in, month by month, the longest run — ending on a card to share. Tap right for next, left for back,
+  hold to pause; it stays still with reduce motion on. In December (and the first half of January) the
+  calendar offers it once you've logged 3 nights; any time from You → *Your year* → *Play it*.
+- **Reminders for going out** (Settings → Reminders → *Going out*, on by default): 90 minutes before a
+  confirmed table ("Running late? Tap to tell them"), and when credit is about to run out — two days
+  before, or six hours before if it's sooner. Tapping one opens *Going out*. Booking a table asks for
+  notifications once.
+- **Long-press the app icon**: Log a drink · Scan a table · Your tables · Ask Ninkasi. The shortcut
+  waits for sign-in to settle, then opens the right place.
+
+## 29 December 2026 (evening) — offers, credit, running late
+
+- **Offers** on a place's page and next to its name in Discover: "20% off · up to ₹500 · Mon–Thu, 6 pm –
+  8 pm · on now", "10% back as credit · spend within 30 days".
+- **Your credit** (Going out): cashback and goodwill credit at each place, what's left and when it runs
+  out; the calendar nudges when a credit has a week or less. Show your guest card when you pay.
+- **Running late**: tonight's booking card offers it from 3 hours before — pick the minutes and the place
+  sees it at once.
+- `bwdy.site/v/<slug>` links open a place's page in the app.
+
+## 29 December 2026 (later) — going out
+
+What people open District or Dineout for, the brewdiary way (`docs/19`, migration 061):
+
+- **A place's page** (Discover → *On brewdiary* → a place): open now or when it opens — on the place's
+  own clock — a price band, highlights, the week's hours, the menu and directions. A listing, never an
+  offer.
+- **Book a table**: only days and times the place keeps, up to its largest party, an occasion and a
+  note if you like. The place confirms (or confirms automatically); it sees your display name, never
+  your number.
+- **Join the queue** from the page; the calendar shows your place and glows, buzzes and says so when
+  your table is ready.
+- **A word after**: "How was it?" on the calendar after a visit — four choices and a note, private to
+  the place, anonymous unless you say, never rewarded. Replies show in *Going out*.
+- **Going out** (from Discover, or the calendar card): your tables with *Cancel*, the queue with
+  *Leave*, earlier bookings, and what you told places.
+- The hours, the place's clock and bookable times are shared rules in `brewdiary_core/going_out.dart`.
+
+## 29 December 2026 — never lose a drink, open instantly, one look with the venue app
+
+- **The outbox** (`lib/data/outbox.dart`): signed in, every add, edit and removal is kept on the phone
+  and sent in order when there's a signal. A drink logged in a basement bar no longer vanishes; the
+  calendar says "N changes waiting to sync" until it's sent (track review #2).
+- **Opens instantly**: the profile and the diary are kept per account, so the app opens on them and the
+  server fills in what changed; a failed read is never a sign-out (review #1). Signing out forgets both.
+- **Photos**: decoded at the size they're drawn and kept on the phone after the first view (review #13);
+  new ones upload at 1280 px.
+- **Quicker**: tabs switch instantly, sheets open in 280 ms and no longer rebuild the log form on every
+  keyboard frame, the press shows on touch-down, streaks and words are worked out once per change.
+- **One shared look** (`packages/brewdiary_ui`) with the venue app, and "Lighter glass" in Settings.
+
 ## 1 October 2026 (evening) — a passport you use
 
 - **Palate**: a page in the book with your flavour notes as ink bars ("Leans bitter and citrus"),

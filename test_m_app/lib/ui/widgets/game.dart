@@ -2,7 +2,7 @@
 // from the diary, never stored); this is how they look — calm, in type and the
 // mosaic: a flat amber rank emblem, the taste map (every drink family as a square,
 // one row per collection), the week's quests, the season, feats, the share poster,
-// the passport on the calendar, and the little moment after a save that earned
+// the passport on the calendar (with its newest stamps), and the little moment after a save that earned
 // something. (The foil palette below is kept for the photo overlay's sticker.)
 import 'dart:math' as math;
 
@@ -12,6 +12,8 @@ import 'package:brewdiary_core/date.dart';
 import 'package:brewdiary_core/game.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'passport.dart' show MrzStrip, passportMrz;
+import 'stamps.dart' show PassportStamp, Guilloche;
 
 // ── the card's own palette: a dark metal card in both themes ────────────────
 const cardTop = Color(0xFF221A12);
@@ -938,7 +940,8 @@ class PassportMini extends StatelessWidget {
   final String period;
   final int stampCount;
   final VoidCallback onTap;
-  const PassportMini({super.key, required this.game, required this.period, required this.stampCount, required this.onTap});
+  final List<MileEvent> recent; // the period's newest stamps, newest first
+  const PassportMini({super.key, required this.game, required this.period, required this.stampCount, required this.onTap, this.recent = const []});
   @override
   Widget build(BuildContext context) {
     final bd = context.bd;
@@ -965,16 +968,50 @@ class PassportMini extends StatelessWidget {
         const SizedBox(height: S.m),
         RankLine(g.progress),
         const SizedBox(height: S.m),
-        Text(
-          [
-            '${g.families} of ${g.collections.fold<int>(0, (a, c) => a + c.total)} tastes',
-            stampCount == 0 ? 'no stamps in $period yet' : '$stampCount ${stampCount == 1 ? 'stamp' : 'stamps'} in $period',
-            'quests $questsDone/${g.quests.length}',
-            if (s.earnedOn == null && s.daysLeft <= 14) '${s.window.def.title} closes in ${s.daysLeft}d',
-          ].join(' · '),
-          style: T.caption(bd),
-        ),
+        Row(children: [
+          if (recent.isNotEmpty) ...[
+            _StampFan(recent.take(3).toList()),
+            const SizedBox(width: S.m),
+          ],
+          Expanded(
+            child: Text(
+              [
+                '${g.families} of ${g.collections.fold<int>(0, (a, c) => a + c.total)} tastes',
+                stampCount == 0 ? 'no stamps in $period yet' : '$stampCount ${stampCount == 1 ? 'stamp' : 'stamps'} in $period',
+                'quests $questsDone/${g.quests.length}',
+                if (s.earnedOn == null && s.daysLeft <= 14) '${s.window.def.title} closes in ${s.daysLeft}d',
+              ].join(' · '),
+              style: T.caption(bd),
+            ),
+          ),
+        ]),
       ]),
+    );
+  }
+}
+
+/// A few small stamps fanned out, overlapping — the newest on top.
+class _StampFan extends StatelessWidget {
+  final List<MileEvent> stamps; // newest first
+  const _StampFan(this.stamps);
+  @override
+  Widget build(BuildContext context) {
+    const size = 50.0, step = 42.0;
+    final widths = [for (final e in stamps) PassportStamp.extent(e.source, size).width];
+    final width = step * (stamps.length - 1) + widths.first;
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: width + 6,
+        height: size + 8,
+        child: Stack(clipBehavior: Clip.none, children: [
+          for (var i = stamps.length - 1; i >= 0; i--)
+            Positioned(
+              left: step * (stamps.length - 1 - i),
+              top: (size + 8 - PassportStamp.extent(stamps[i].source, size).height) / 2,
+              child: PassportStamp(stamps[i], size: size),
+            ),
+        ]),
+      ),
     );
   }
 }
@@ -999,28 +1036,33 @@ class PassportPoster extends StatelessWidget {
             gradient: RadialGradient(center: const Alignment(-.8, -1), radius: 1.4, colors: [bd.accent.withValues(alpha: .18), bd.base], stops: const [0, .7]),
             color: bd.base,
           ),
-          padding: const EdgeInsets.fromLTRB(28, 28, 28, 24),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              Text('TASTE PASSPORT', style: T.label(bd, color: bd.accentText)),
-              const Spacer(),
-              Text('brewdiary', style: T.serif(bd, size: 16, italic: true, color: bd.muted)),
-            ]),
-            const SizedBox(height: 26),
-            Row(children: [
-              Expanded(child: Text((name ?? '').trim().isEmpty ? 'My passport' : name!.trim(), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.serif(bd, size: 40, height: 1))),
-              RankEmblem(g.rank.index, size: 46),
-            ]),
-            const SizedBox(height: 6),
-            Text.rich(TextSpan(children: [
-              TextSpan(text: g.rank.title, style: T.serif(bd, size: 20, italic: true, color: bd.accentText)),
-              TextSpan(text: '  ·  ${g.miles} miles  ·  ${g.families} tastes', style: T.sans(bd, size: 14, color: bd.muted)),
-            ])),
-            const SizedBox(height: 24),
-            TasteMap(collections: g.collections, gilded: g.gilded),
-            const SizedBox(height: 18),
-            Text('Miles for range, never rounds.', style: T.caption(bd)),
-          ]),
+          child: Guilloche(
+            centre: const Alignment(1, -1),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(28, 28, 28, 24),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  Text('TASTE PASSPORT', style: T.label(bd, color: bd.accentText)),
+                  const Spacer(),
+                  Text('brewdiary', style: T.serif(bd, size: 16, italic: true, color: bd.muted)),
+                ]),
+                const SizedBox(height: 26),
+                Row(children: [
+                  Expanded(child: Text((name ?? '').trim().isEmpty ? 'My passport' : name!.trim(), maxLines: 1, overflow: TextOverflow.ellipsis, style: T.serif(bd, size: 40, height: 1))),
+                  RankEmblem(g.rank.index, size: 46),
+                ]),
+                const SizedBox(height: 6),
+                Text.rich(TextSpan(children: [
+                  TextSpan(text: g.rank.title, style: T.serif(bd, size: 20, italic: true, color: bd.accentText)),
+                  TextSpan(text: '  ·  ${g.miles} miles  ·  ${g.families} tastes', style: T.sans(bd, size: 14, color: bd.muted)),
+                ])),
+                const SizedBox(height: 24),
+                TasteMap(collections: g.collections, gilded: g.gilded),
+                const SizedBox(height: 20),
+                MrzStrip(passportMrz(name: name, rank: g.rank.title, miles: g.miles, tastes: g.families)),
+              ]),
+            ),
+          ),
         );
       }),
     );

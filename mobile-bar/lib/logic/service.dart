@@ -188,4 +188,4 @@ Booking? nextBookingAt(String tableId, List<Booking> bookings, DateTime now, {Du
 bool bookingsClash(Booking a, Booking b) =>
     a.id != b.id && a.tableId != null && a.tableId == b.tableId && a.live && b.live && a.startsAt.isBefore(b.endsAt) && b.startsAt.isBefore(a.endsAt);
 
-const bookingStatusWord = {'booked': 'booked', 'arrived': 'here', 'seated': 'seated', 'no_show': 'no-show', 'cancelled': 'cancelled'};
+const bookingStatusWord = {'requested': 'asking', 'booked': 'booked', 'arrived': 'here', 'seated': 'seated', 'no_show': 'no-show', 'cancelled': 'cancelled', 'declined': 'declined'};

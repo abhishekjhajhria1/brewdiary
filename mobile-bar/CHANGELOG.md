@@ -10,12 +10,80 @@ The goals every change is held to:
    the same rules so it never shows a power the real app wouldn't have.
 2. **The database decides.** Who may do what is enforced in Supabase (row-level security and server
    functions), so no app, old or new, can get around it.
-3. **Nothing rewards drinking more**, and no staff member is ranked against another.
+3. **The server works out every reward**, and no staff member is ranked against another.
 4. **A guest's diary never reaches a venue.**
 5. **Proven before it ships:** `npm run db:local` (audit, a full play-through, and a check that every
    app call fits the schema) and the app's own tests.
 
 ---
+
+## 30 December 2026 — heard from across the room, its own icon, shortcuts
+
+**Goal:** a tablet on the pass is noticed before it's looked at, and the app looks like itself from the
+home screen on.
+
+- **A chime for a new ticket** on the bar and kitchen screens, as well as the buzz: the phone's own
+  notification sound on Android, the "new message" sound on iPhone (both quiet in silent mode). On by
+  default; the station's *Sound on* chip switches it off for that station on that tablet
+  (`lib/device/chime.dart`, over the same small native channel as keeping the screen on).
+- **Its own icon** — three rows of tiles on night, the middle row amber (`tool/gen-icons.mjs` makes
+  every size): an adaptive icon on Android with a themed (monochrome) layer, and every iPhone/iPad size.
+- **A dark launch** instead of a white flash: Android's launch theme and the iOS launch screen are the
+  app's night colour.
+- **Long-press the app icon**: Bar screen · Kitchen screen · the service tab · Guests — only what your
+  role at that venue can open (`shortcutsForVenue` in `shell.dart`); they go when you leave the venue.
+- Two booking tests used the calendar day for "tonight"; before 6am the app counts last night, so
+  they now use `nightStart()` like the app does.
+
+## 29 December 2026 (evening) — offers, cashback with a date to spend it by, running late
+
+**Goal:** what a place gets from Zomato's dining offers — guests in on a quiet Tuesday and back within the
+month — with the server doing the maths (`docs/20`).
+
+- **Offers & cashback** (More, `offers_screen.dart`): discounts or cashback, percent or flat, a cap, a
+  minimum bill, days and happy hours on your clock, an end date, short terms — with a live "guests see"
+  preview. How each did over 30 days, the credit book, and goodwill credit for a guest.
+- **At the bill** (the settle sheet): the guest's card, the offers on right now, their credit — Total,
+  Offer −, Credit −, Due, and the cashback they'll get. Worked out by the server (`settle_tab()`); staff
+  never type an amount off.
+- **Running late**: the Bookings list shows "Running 15 min late — told you from the app".
+- The house rule "nothing rewards drinking more" is retired by the maintainer; each market's rules are
+  decided before launch. Whether an offer covers alcohol is the country's row.
+- Database: `supabase/062_offers_and_cashback.sql`; `db:audit` checks its shape, `db:verify` plays it (scene 31).
+
+## 29 December 2026 (later) — going out: your page, tables from the app, the queue, a word after
+
+**Goal:** what a place gets from District or Dineout — found, booked, a shorter line at the door, and
+knowing how the night went — without deals, public ratings or bought reviews (`docs/19`).
+
+- **Your page** (More → *Your page*, `page_setup_screen.dart`): about, price band, highlights from a
+  fixed list, hours per day, and switches for bookings (confirm each, or automatically; the largest
+  party) and the phone queue. All off until switched on.
+- **Asking to book** (Bookings): requests from the app with the guest's display name, party, occasion
+  and note — *Confirm*, or *Can't do it* with a reason the guest sees.
+- **The queue from phones** (Waitlist): phone joiners are marked; *Ready* tells their phone.
+- **Guest feedback** (More → *Guest feedback*, `feedback_screen.dart`): a count per feeling, each word,
+  a name only where the guest gave it, and *Reply*. Arrives live (a `feedback` signal, 060).
+- The page's word lists (highlights, occasions, feelings) now live once in `brewdiary_core`, shared
+  with the guest app.
+- Database: `supabase/061_going_out.sql`; `db:audit` checks its shape and rules, `db:verify` plays it
+  (scene 30).
+
+## 29 December 2026 — live tickets, one look with the guest app, quicker everywhere
+
+**Goal:** an order from a table reaches the bar in about a second, the app opens even with no signal,
+and the two apps look and feel like one product.
+
+- **Live tickets** (`supabase/060_live_service.sql`, `lib/data/live.dart`, PLAN M4.9): a per-venue
+  signal — a venue, a topic, a time, never data — that only that venue's active staff can hear.
+  Screens re-read through their own calls; the 10–20 s clocks drop to once a minute while live.
+- **One shared look** (`packages/brewdiary_ui`): tokens, icons, motion, the page, the widgets and the
+  floating tab bar are one copy with the guest app. Settings gains Dark / Light / System and
+  "Lighter glass" (blur off for older tablets, M0.6).
+- **Quicker**: tabs switch instantly and are built when first opened; sheets open in 280 ms and don't
+  rebuild on every keyboard frame; the press shows on touch-down; the app opens on the last-known
+  venue list; screens reopen on their last answer; the bar screen reads its three things at once and
+  keeps the menu for a minute.
 
 ## 1 October 2026 — guests tonight, the guest's code, the taste on the ticket, next steps
 

@@ -26,6 +26,7 @@ import '../widgets/pickers.dart';
 import 'photo_studio.dart';
 import 'settings_screen.dart';
 import 'taste_card.dart';
+import 'year_story.dart';
 
 class YouScreen extends StatefulWidget {
   /// Source of the suggested to-try pick; tests seed it for stable screenshots.
@@ -57,9 +58,9 @@ class _YouScreenState extends State<YouScreen> {
       to: [entryStore, GoalsStore.instance],
       builder: (context) {
         final entries = entryStore.entries;
-        final s = stats(entries);
-        final lex = lexicon(entries);
-        final yr = yearReview(entries);
+        final s = entryStore.derived('stats', stats);
+        final lex = entryStore.derived('lexicon', lexicon);
+        final yr = entryStore.derived('year', yearReview);
         final photos = [
           for (final e in entries)
             for (final p in e.photos ?? const <Photo>[]) (photo: p, date: e.date),
@@ -82,10 +83,10 @@ class _YouScreenState extends State<YouScreen> {
           children: [
             _Identity(entries: entries),
             const SizedBox(height: S.m),
-            StreakStrip(stats: s, nights: loggedDates(entryStore.entries).length),
+            StreakStrip(stats: s, nights: entryStore.derived('logged', loggedDates).length),
             _BalanceCard(entries: entries),
             if (yr.total > 0) ...[
-              const SectionHeader('Your year'),
+              SectionHeader('Your year', action: 'Play it', onAction: () => showYearStory(context)),
               Group(children: [
                 if (yr.topDrink != null) _reviewRow(bd, 'Most poured', yr.topDrink!),
                 if (yr.topMood != null) _reviewRow(bd, 'Most felt', yr.topMood!, italic: true),
@@ -206,7 +207,7 @@ class _BalanceCard extends StatelessWidget {
     final bd = context.bd;
     final g = GoalsStore.instance;
     if (!g.anySet) return const SizedBox.shrink();
-    final b = weekBalance(entries);
+    final b = identical(entries, entryStore.entries) ? entryStore.derived('week', weekBalance) : weekBalance(entries);
     final over = g.weeklyLimit != null && b.drinks > g.weeklyLimit!;
     final dryMet = g.dryDays != null && b.dryDays >= g.dryDays!;
     Widget cell(int v, int of, String label, bool accent) => Expanded(

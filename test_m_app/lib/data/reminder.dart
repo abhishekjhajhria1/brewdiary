@@ -17,8 +17,11 @@ import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'package:brewdiary_core/date.dart';
+import 'package:brewdiary_core/money.dart' show formatMoney;
+import 'package:brewdiary_core/offers.dart' show creditExpiryWords;
 import 'base.dart';
 import 'entries.dart';
+import 'going_out.dart';
 
 class ReminderStore extends ChangeNotifier {
   static final instance = ReminderStore();
@@ -45,6 +48,10 @@ class ReminderStore extends ChangeNotifier {
   /// Set when the morning check-in is tapped; the shell opens the morning-after page.
   final openMorning = ValueNotifier<bool>(false);
 
+  /// Set when a going-out reminder is tapped (your table tonight, credit running out);
+  /// the shell opens Going out.
+  final openGoingOut = ValueNotifier<bool>(false);
+
   bool get on => Prefs.getString(_key) == 'on';
 
   TimeOfDay get time {
@@ -68,13 +75,7 @@ class ReminderStore extends ChangeNotifier {
         iOS: DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false),
       ),
       // A pacing nudge just opens the app; the nightly reminder opens today's sheet.
-      onDidReceiveNotificationResponse: (r) {
-        if (r.payload == _morningPayload) {
-          openMorning.value = true;
-        } else if (r.payload != _pacePayload && r.payload != _readyPayload) {
-          openToday.value = true;
-        }
-      },
+      onDidReceiveNotificationResponse: (r) => _route(r.payload),
     );
     _ready = true;
   }
@@ -87,21 +88,25 @@ class ReminderStore extends ChangeNotifier {
       entryStore.addListener(_rearmSoon);
       AppLifecycleListener(onResume: _rearmSoon);
     }
-    if (!on) return;
+    if (!on && !goingOut) return;
     try {
       await _init();
       final launch = await _plugin.getNotificationAppLaunchDetails();
-      final payload = launch?.notificationResponse?.payload;
-      if (launch?.didNotificationLaunchApp ?? false) {
-        if (payload == _morningPayload) {
-          openMorning.value = true;
-        } else if (payload != _pacePayload && payload != _readyPayload) {
-          openToday.value = true;
-        }
-      }
-      await _schedule();
+      if (launch?.didNotificationLaunchApp ?? false) _route(launch?.notificationResponse?.payload);
+      if (on) await _schedule();
     } catch (e) {
       logDebug(e);
+    }
+  }
+
+  /// A tapped notification opens the right place.
+  void _route(String? payload) {
+    if (payload == _morningPayload) {
+      openMorning.value = true;
+    } else if (payload == _goingOutPayload) {
+      openGoingOut.value = true;
+    } else if (payload != _pacePayload && payload != _readyPayload) {
+      openToday.value = true;
     }
   }
 
@@ -230,6 +235,101 @@ class ReminderStore extends ChangeNotifier {
       );
     } catch (e) {
       logDebug(e);
+    }
+  }
+
+  // ── going out (061, 062) ────────────────────────────────────────────────────
+  // Your table tonight, and credit about to run out — scheduled on this phone from what
+  // the app already read (my_bookings, my_wallet). No push server; nothing leaves the
+  // phone. On unless you switch it off (Settings); it never asks for permission by
+  // itself — booking a table or ordering from a table does.
+  static const _tableBase = 7500; // up to 5 tables
+  static const _creditBase = 7600; // up to 10 credits
+  static const _goingOutPayload = 'going-out';
+  static const _goingOutKey = 'brewdiary.reminders.goingout';
+  String? _goingOutArmed;
+
+  bool get goingOut => Prefs.getString(_goingOutKey) != 'off';
+
+  Future<void> setGoingOut(bool value) async {
+    await Prefs.setString(_goingOutKey, value ? 'on' : 'off');
+    notifyListeners();
+    if (!value) {
+      _goingOutArmed = null;
+      try {
+        await _init();
+        await _cancelGoingOut();
+      } catch (e) {
+        logDebug(e);
+      }
+    }
+  }
+
+  /// What to remind you of, and when: 90 minutes before a confirmed table, and two days
+  /// before credit runs out (or six hours before, if it's sooner than that).
+  static List<({int id, DateTime at, String title, String body})> goingOutPlan({required List<MyBooking> bookings, required List<MyCredit> credits, required DateTime now}) {
+    final t = now.toUtc();
+    final out = <({int id, DateTime at, String title, String body})>[];
+    final tables = bookings.where((b) => b.status == 'booked' && b.startsAt.subtract(const Duration(minutes: 90)).isAfter(t)).toList()
+      ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+    for (final (i, b) in tables.take(5).indexed) {
+      out.add((
+        id: _tableBase + i,
+        at: b.startsAt.subtract(const Duration(minutes: 90)),
+        title: 'Your table at ${b.venue}',
+        body: '${b.when(b.startsAt.subtract(const Duration(minutes: 90)))} · ${b.party} ${b.party == 1 ? 'person' : 'people'}. Running late? Tap to tell them.',
+      ));
+    }
+    final live = credits.where((c) => c.live && c.remaining > 0 && c.expiresAt.isAfter(t)).toList()..sort((a, b) => a.expiresAt.compareTo(b.expiresAt));
+    for (final (i, c) in live.take(10).indexed) {
+      var at = c.expiresAt.subtract(const Duration(days: 2));
+      if (!at.isAfter(t)) at = c.expiresAt.subtract(const Duration(hours: 6));
+      if (!at.isAfter(t)) continue;
+      out.add((
+        id: _creditBase + i,
+        at: at,
+        title: '${formatMoney(c.remaining, c.currency, true)} credit at ${c.venue} ${creditExpiryWords(c.expiresAt, at.toLocal())}',
+        body: 'Show your guest card when you pay — it comes off the bill.',
+      ));
+    }
+    return out;
+  }
+
+  /// Arm the plan (re-armed only when it changes).
+  Future<void> armGoingOut(List<MyBooking> bookings, List<MyCredit> credits) async {
+    if (!goingOut) return;
+    final plan = goingOutPlan(bookings: bookings, credits: credits, now: DateTime.now());
+    final sig = plan.map((p) => '${p.id}@${p.at.toIso8601String()}:${p.title}').join('|');
+    if (sig == _goingOutArmed) return;
+    try {
+      await _init();
+      await _cancelGoingOut();
+      for (final p in plan) {
+        await _plugin.zonedSchedule(
+          id: p.id,
+          title: p.title,
+          body: p.body,
+          scheduledDate: tz.TZDateTime.from(p.at, tz.local),
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          payload: _goingOutPayload,
+          notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails('going_out', 'Going out', channelDescription: 'Your table tonight, and credit about to run out.', importance: Importance.high, priority: Priority.high),
+            iOS: DarwinNotificationDetails(),
+          ),
+        );
+      }
+      _goingOutArmed = sig;
+    } catch (e) {
+      logDebug(e);
+    }
+  }
+
+  Future<void> _cancelGoingOut() async {
+    for (var i = 0; i < 5; i++) {
+      await _plugin.cancel(id: _tableBase + i);
+    }
+    for (var i = 0; i < 10; i++) {
+      await _plugin.cancel(id: _creditBase + i);
     }
   }
 

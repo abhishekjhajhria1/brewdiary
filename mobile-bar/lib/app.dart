@@ -63,6 +63,9 @@ class RootGate extends StatelessWidget {
         if (!s.ready) {
           page = const _Splash(key: ValueKey('splash'));
         } else if (!s.signedIn) {
+          // Signed out (on purpose, or the session ended): every screen's remembered
+          // answers go too, so the next person on a shared tablet sees none of them.
+          Loader.forgetAll();
           page = const SignInScreen(key: ValueKey('signin'));
         } else if (s.lockedOut != null) {
           page = LockedScreen(key: ValueKey('locked-${s.lockedOut!.venueId}'), access: s.lockedOut!);

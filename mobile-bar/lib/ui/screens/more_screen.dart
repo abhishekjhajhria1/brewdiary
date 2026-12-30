@@ -16,12 +16,15 @@ import '../widgets/common.dart';
 import '../widgets/page.dart';
 import 'cash_screen.dart';
 import 'excise_screen.dart';
+import 'feedback_screen.dart';
 import 'floor_setup_screen.dart';
 import 'log_book_screen.dart';
+import 'page_setup_screen.dart';
 import 'payroll_screen.dart';
 import 'perks_screen.dart';
 import 'rota_screen.dart';
 import 'setup_screen.dart';
+import 'offers_screen.dart';
 import 'staff_hours_screen.dart';
 import 'stock_screen.dart';
 import 'team_screen.dart';
@@ -79,6 +82,13 @@ class MoreScreen extends StatelessWidget {
           if (venue.kind == VenueKind.store && s.can(Cap.reports))
             GroupTile(icon: Ph.receipt, title: 'Excise register', subtitle: 'Opening, in, sold, closing — as CSV', chevron: true, onTap: () => push(ExciseScreen(venue: venue))),
           if (s.can(Cap.editPerks)) GroupTile(icon: Ph.gift, title: 'Loyalty card', subtitle: 'Reward tiers and quiet nights', chevron: true, onTap: () => push(PerksScreen(venue: venue))),
+          if (s.can(Cap.editPerks)) GroupTile(icon: Ph.tag, title: 'Offers & cashback', subtitle: 'Discounts and credit to spend by a date — on your page, in Discover and at the bill', chevron: true, onTap: () => push(OffersScreen(venue: venue))),
+          // Going out (061): the page guests find, bookings and the queue from their phones,
+          // and what they told you after.
+          if (s.can(Cap.editSettings))
+            GroupTile(icon: Ph.storefront, title: 'Your page', subtitle: 'About, price, highlights, hours — and bookings and the queue from guests\' phones', chevron: true, onTap: () => push(PageSetupScreen(venue: venue))),
+          if (s.can(Cap.guestCard))
+            GroupTile(icon: Ph.chatCircle, title: 'Guest feedback', subtitle: 'What guests told you after a visit — privately', chevron: true, onTap: () => push(FeedbackScreen(venue: venue))),
           if (s.can(Cap.editSettings) || s.can(Cap.requestVerification))
             GroupTile(icon: Ph.slidersHorizontal, title: 'Setup', subtitle: venue.verified ? 'Details, location' : 'Details, location, verification', chevron: true, onTap: () => push(SetupScreen(venue: venue))),
         ]),
@@ -89,28 +99,43 @@ class MoreScreen extends StatelessWidget {
         const SectionHeader('Your thanks'),
         _MyThanks(venue: venue),
         const SectionHeader('This phone'),
-        Group(children: [
-          SettingRow(
-            title: 'Dark theme',
-            hint: 'Bars are dark — this is the default.',
-            trailing: BdToggle(on: ThemeStore.instance.isDark, label: 'Dark theme', onChanged: (_) => ThemeStore.instance.toggle()),
-          ),
-          ListenableBuilder(
-            listenable: HapticsStore.instance,
-            builder: (context, _) => SettingRow(
-              title: 'Haptics',
-              hint: 'A tap under your finger when an order goes, a sale rings up, or something didn\'t work.',
-              trailing: BdToggle(
-                on: HapticsStore.instance.on,
-                label: 'Haptics',
-                onChanged: (v) {
-                  HapticsStore.instance.set(v);
-                  Haptics.enabled = v;
-                  if (v) Haptics.tap(); // turning them on answers, so you feel what you chose
-                },
+        // The same appearance choices as the guest app: one product, one set of switches.
+        ListenableBuilder(
+          listenable: Listenable.merge([ThemeStore.instance, HapticsStore.instance, GlassStore.instance]),
+          builder: (context, _) => Group(
+            footer: 'Bars are dark — the default. System follows this device.',
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: S.s),
+                child: Segmented<ThemeMode>(
+                  options: const [(ThemeMode.dark, 'Dark'), (ThemeMode.light, 'Light'), (ThemeMode.system, 'System')],
+                  value: ThemeStore.instance.mode,
+                  onChanged: ThemeStore.instance.set,
+                ),
               ),
-            ),
+              SettingRow(
+                title: 'Haptics',
+                hint: 'A tap under your finger when an order goes, a sale rings up, or something didn\'t work.',
+                trailing: BdToggle(
+                  on: HapticsStore.instance.on,
+                  label: 'Haptics',
+                  onChanged: (v) {
+                    HapticsStore.instance.set(v);
+                    Haptics.enabled = v;
+                    if (v) Haptics.tap(); // turning them on answers, so you feel what you chose
+                  },
+                ),
+              ),
+              SettingRow(
+                title: 'Lighter glass',
+                hint: 'Turns the frosted blur off. Smoother on older tablets and phones; everything stays readable.',
+                trailing: BdToggle(on: GlassStore.instance.lighter, label: 'Lighter glass', onChanged: GlassStore.instance.set),
+              ),
+            ],
           ),
+        ),
+        const SizedBox(height: S.m),
+        Group(children: [
           if (s.venues.length > 1 || true) GroupTile(icon: Ph.storefront, title: 'Switch venue', chevron: true, onTap: s.leaveVenue),
           GroupTile(icon: Ph.signOut, title: 'Sign out', onTap: () async {
             final yes = await confirm(context, title: 'Sign out?', body: 'You\'ll need your email to get back in.', yes: 'Sign out');

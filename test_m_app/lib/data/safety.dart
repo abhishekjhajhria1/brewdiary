@@ -230,7 +230,10 @@ class DiscoverVenue {
   final String country;
   final bool isStore;
   final bool openTonight;
-  const DiscoverVenue({required this.name, required this.slug, this.city, required this.country, required this.isStore, required this.openTonight});
+
+  /// The place's best offer running today (062), if it has one.
+  final String? offer;
+  const DiscoverVenue({required this.name, required this.slug, this.city, required this.country, required this.isStore, required this.openTonight, this.offer});
 }
 
 class DiscoverApi {
@@ -283,6 +286,7 @@ class DiscoverApi {
               country: r['country'] as String? ?? '',
               isStore: r['kind'] == 'store',
               openTonight: r['open_tonight'] == true,
+              offer: r['offer'] as String?,
             ))
         .toList();
   }

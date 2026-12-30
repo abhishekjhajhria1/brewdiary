@@ -52,6 +52,7 @@
                 <data android:scheme="https" android:host="bwdy.site" android:pathPrefix="/party/"/>
                 <data android:scheme="https" android:host="bwdy.site" android:pathPrefix="/m/"/>
                 <data android:scheme="https" android:host="bwdy.site" android:pathPrefix="/t/"/>
+                <data android:scheme="https" android:host="bwdy.site" android:pathPrefix="/v/"/>
             </intent-filter>
             <!-- A venue's NFC tag holds https://bwdy.site/m/<slug>. Claiming it here
                  sends the tap straight to the app (open or not) instead of a

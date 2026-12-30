@@ -80,6 +80,7 @@ class _TonightScreenState extends State<TonightScreen> {
         ],
         const SectionHeader('Rooms'),
         Loader<List<Room>>(
+          cacheKey: 'rooms:${v.id}',
           load: () => Backend.i.rooms(v.id),
           refresh: roomsRev,
           retry: true,

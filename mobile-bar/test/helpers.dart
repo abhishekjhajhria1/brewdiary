@@ -7,10 +7,12 @@ import 'package:brewdiary_bar/data/backend.dart';
 import 'support/fake_backend.dart';
 import 'package:brewdiary_bar/data/prefs.dart';
 import 'package:brewdiary_bar/data/session.dart';
+import 'package:brewdiary_bar/ui/widgets/common.dart' show Loader;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show Scrollable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:brewdiary_ui/shortcuts.dart';
 
 Future<void> loadFonts() async {
   Future<void> load(String family, List<String> paths) async {
@@ -30,6 +32,9 @@ Future<void> loadFonts() async {
 
 /// Boot the app on a fresh stand-in venue. Returns the backend so a test can poke at it.
 Future<FakeBackend> bootApp(WidgetTester t, {bool signedIn = true, Size size = const Size(390, 844), Map<String, Object> prefs = const {}}) async {
+  Loader.forgetAll(); // each walk-through starts with nothing remembered
+  AppShortcuts.enabled = false; // no native side in tests
+  AppShortcuts.debugReset();
   t.view.physicalSize = size * 2;
   t.view.devicePixelRatio = 2;
   addTearDown(t.view.reset);

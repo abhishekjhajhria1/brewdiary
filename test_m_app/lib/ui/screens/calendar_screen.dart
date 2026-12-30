@@ -24,10 +24,12 @@ import '../widgets/page.dart';
 import '../widgets/game.dart';
 import '../widgets/passport.dart';
 import 'discover_screen.dart';
+import 'going_out_screen.dart';
 import 'guide_screen.dart';
 import 'morning_after.dart';
 import 'taste_card.dart';
 import 'tonight_sheet.dart';
+import 'year_story.dart';
 
 class CalendarScreen extends StatefulWidget {
   final VoidCallback onOpenNinkasi;
@@ -96,9 +98,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
   Widget _body(BuildContext context, Map<String, PlanDay> planDays) {
     final bd = context.bd;
     final entries = entryStore.entries;
-    final counts = countsByDate(entries);
-    final s = stats(entries);
-    final mem = memory(entries);
+    // Worked out once per diary change, not on every rebuild.
+    final counts = entryStore.derived('counts', countsByDate);
+    final s = entryStore.derived('stats', stats);
+    final mem = entryStore.derived('memory', memory);
     final month = CalendarViewStore.instance.view == CalendarView.month;
     final now = appNow();
     // You can page forward as far as your furthest plan, never into an empty future.
@@ -145,10 +148,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
               : YearMosaic(key: const ValueKey('year'), year: now.year, counts: counts, onSelect: (k) => _open(k, planDays)),
         ),
       ),
-      if (entries.isEmpty) const EmptyNote('Tap a day to log your first drink — a coffee counts.', icon: Ph.handTap) else _Glance(stats: s, nights: loggedDates(entries).length),
+      if (entries.isEmpty) const EmptyNote('Tap a day to log your first drink — a coffee counts.', icon: Ph.handTap) else _Glance(stats: s, nights: entryStore.derived('logged', loggedDates).length),
+      const _WaitingToSync(),
       _PassportStrip(year: month ? _y : now.year, month0: month ? _m : null),
       const SizedBox(height: S.xxl),
       const _FirstSteps(),
+      const YearStoryCard(),
+      const GoingOutCard(),
       if (morningAfterWorthOffering(now)) ...[
         Glass(
           onTap: () => showMorningAfter(context),
@@ -259,8 +265,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 }
 
-/// The taste passport for what you're looking at: this month's visa page under
-/// the month grid, the year's under the mosaic. Tap to open the whole book there.
 /// The glance under the calendar: the streak, the nights you kept, the kinds —
 /// one quiet line instead of a card (the full meter lives in You).
 class _Glance extends StatelessWidget {
@@ -296,6 +300,8 @@ class _Glance extends StatelessWidget {
   }
 }
 
+/// The taste passport for what you're looking at: this month's stamps under the
+/// month grid, the year's under the mosaic. Tap to open the passport there.
 class _PassportStrip extends StatelessWidget {
   final int year;
   final int? month0; // null = the whole year
@@ -310,9 +316,11 @@ class _PassportStrip extends StatelessWidget {
     final id = yearView ? '$year' : from.substring(0, 7);
     final title = yearView ? '$year' : '${monthNames[month0!]} $year';
     void open() => showTasteCard(context, open: id);
+    final g = passportGame(entries);
+    final recent = g.ledger.where((e) => e.date.compareTo(from) >= 0 && e.date.compareTo(to) <= 0).take(3).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SectionHeader('Passport', action: 'Open', onAction: open),
-      PassportMini(game: passportGame(entries), period: title, stampCount: stamps.length, onTap: open),
+      PassportMini(game: g, period: title, stampCount: stamps.length, onTap: open, recent: recent),
       if (yearView) ...[
         const SizedBox(height: S.l),
         _YearStrip(year: year, entries: entries),
@@ -470,3 +478,34 @@ class _FirstStepsState extends State<_FirstSteps> {
   }
 }
 
+/// A quiet line while some of this phone's writes haven't reached the cloud yet: they
+/// are safe here and go on their own when there's a signal. Nothing while all is sent.
+class _WaitingToSync extends StatelessWidget {
+  const _WaitingToSync();
+  @override
+  Widget build(BuildContext context) {
+    final bd = context.bd;
+    return ValueListenableBuilder<int>(
+      valueListenable: entryStore.waiting,
+      builder: (context, n, _) => Appear(
+        visible: n > 0,
+        child: Padding(
+          padding: const EdgeInsets.only(top: S.s),
+          child: Semantics(
+            liveRegion: true,
+            child: Row(children: [
+              Icon(Ph.cloudSlash, size: 16, color: bd.faint),
+              const SizedBox(width: S.s),
+              Expanded(
+                child: Text(
+                  n == 1 ? '1 change waiting to sync — it goes when you have a signal.' : '$n changes waiting to sync — they go when you have a signal.',
+                  style: T.caption(bd),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}

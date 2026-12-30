@@ -19,6 +19,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/page.dart';
 import 'bartender_screen.dart';
+import 'going_out_screen.dart';
 import 'menu_screen.dart';
 
 class DiscoverScreen extends StatelessWidget {
@@ -233,15 +234,20 @@ class _VenuesNearby extends StatelessWidget {
       builder: (context, venues, loading) {
         if (venues == null || venues.isEmpty) return const SizedBox.shrink();
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const SectionHeader('On brewdiary'),
+          SectionHeader(
+            'On brewdiary',
+            action: auth.isAuthed ? 'Your tables' : null,
+            onAction: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GoingOutScreen())),
+          ),
           Group(
-            footer: 'Verified bars using brewdiary. If one is running a room, you can join it when you get there — ask for the code or scan the card on the table.',
+            footer: 'Verified places using brewdiary. Open one for its hours and offers, to book a table or join the queue where it takes them.',
             children: [
               for (final v in venues)
                 GroupTile(
                   icon: v.isStore ? Ph.storefront : Ph.beerStein,
+                  onTap: v.slug.isEmpty ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => VenuePageScreen(slug: v.slug, name: v.name))),
                   title: v.name,
-                  subtitle: '${v.isStore ? 'Bottle shop${v.city != null ? ' · ${v.city}' : ''}' : (v.city ?? 'A brewdiary venue')}${v.openTonight ? ' · a room is open' : ''}',
+                  subtitle: '${v.isStore ? 'Bottle shop${v.city != null ? ' · ${v.city}' : ''}' : (v.city ?? 'A brewdiary venue')}${v.openTonight ? ' · a room is open' : ''}${v.offer != null ? ' · ${v.offer}' : ''}',
                   trailing: IconBtn(
                     Ph.navigationArrow,
                     tooltip: 'Directions to ${v.name}',

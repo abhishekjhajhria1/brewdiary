@@ -5,6 +5,7 @@ import 'package:brewdiary_core/date.dart';
 import 'package:brewdiary/data/entries.dart';
 import 'package:brewdiary/ui/screens/menu_screen.dart';
 import 'package:brewdiary/ui/screens/taste_card.dart';
+import 'package:brewdiary/ui/widgets/common.dart' show DietMark;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:brewdiary/data/taste_share.dart';

@@ -2,8 +2,12 @@
 // pinch or double-tap to look closer, swipe sideways through the night's photos,
 // and pull down (or tap the cross) to put it back where it came from.
 import 'dart:io';
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 
 import '../theme.dart';
 import 'common.dart';
@@ -13,11 +17,17 @@ typedef ViewerPhoto = ({String url, String? label});
 
 /// The image for a photo, from the phone or the network, with a soft fade-in once it
 /// has loaded (never a pop) and a quiet mark if it can't be fetched.
+///
+/// A thumbnail is decoded at the size it's drawn (a 1600 px photo in a 100 pt square
+/// was decoded whole, for every square on the page), and a photo from the cloud is
+/// kept on the phone after its first view, so it opens at once next time and isn't
+/// downloaded again. [full] (the viewer) decodes at full size, for pinch-zoom.
 class PhotoImage extends StatelessWidget {
   final String url;
   final BoxFit fit;
   final String? semanticLabel;
-  const PhotoImage(this.url, {super.key, this.fit = BoxFit.cover, this.semanticLabel});
+  final bool full;
+  const PhotoImage(this.url, {super.key, this.fit = BoxFit.cover, this.semanticLabel, this.full = false});
 
   bool get _local => !url.startsWith('http');
 
@@ -33,10 +43,65 @@ class PhotoImage extends StatelessWidget {
           color: bd.glass,
           child: Center(child: Icon(Ph.image, size: 22, color: bd.faint)),
         );
-    return _local
-        ? Image.file(File(url), fit: fit, semanticLabel: semanticLabel, frameBuilder: fadeIn, errorBuilder: broken)
-        : Image.network(url, fit: fit, semanticLabel: semanticLabel, frameBuilder: fadeIn, errorBuilder: broken);
+    final ImageProvider source = _local ? FileImage(File(url)) : KeptNetworkImage(url);
+    if (full) return Image(image: source, fit: fit, semanticLabel: semanticLabel, frameBuilder: fadeIn, errorBuilder: broken);
+    return LayoutBuilder(builder: (context, box) {
+      final side = box.biggest.isFinite ? box.biggest.longestSide : MediaQuery.sizeOf(context).width;
+      // Rounded up to 64 px steps so the same photo at nearby sizes shares one decode.
+      final px = ((side * MediaQuery.devicePixelRatioOf(context)) / 64).ceil() * 64;
+      return Image(image: ResizeImage(source, width: px, policy: ResizeImagePolicy.fit), fit: fit, semanticLabel: semanticLabel, frameBuilder: fadeIn, errorBuilder: broken);
+    });
   }
+}
+
+/// A photo from the cloud, kept on the phone after its first download. The key is the
+/// storage path (the URL without its query), so a re-signed or re-issued link to the
+/// same file still finds the copy.
+@immutable
+class KeptNetworkImage extends ImageProvider<KeptNetworkImage> {
+  final String url;
+  const KeptNetworkImage(this.url);
+
+  String get _path => Uri.tryParse(url)?.path ?? url;
+
+  @override
+  Future<KeptNetworkImage> obtainKey(ImageConfiguration configuration) => SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(KeptNetworkImage key, ImageDecoderCallback decode) =>
+      MultiFrameImageStreamCompleter(codec: _load(decode), scale: 1, debugLabel: url);
+
+  Future<ui.Codec> _load(ImageDecoderCallback decode) async {
+    final bytes = await _bytes();
+    return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+  }
+
+  Future<Uint8List> _bytes() async {
+    File? file;
+    try {
+      final dir = await getApplicationCacheDirectory();
+      // A short stable name from the path: the cache folder never sees the URL itself.
+      file = File('${dir.path}/photos/${_path.hashCode.toUnsigned(32).toRadixString(16)}-${_path.length}');
+      if (await file.exists()) return await file.readAsBytes();
+    } catch (_) {
+      file = null; // no cache folder (tests, a full disk): just fetch
+    }
+    final res = await http.get(Uri.parse(url));
+    if (res.statusCode != 200 || res.bodyBytes.isEmpty) throw NetworkImageLoadException(statusCode: res.statusCode, uri: Uri.parse(url));
+    if (file != null) {
+      try {
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(res.bodyBytes, flush: false);
+      } catch (_) {}
+    }
+    return res.bodyBytes;
+  }
+
+  @override
+  bool operator ==(Object other) => other is KeptNetworkImage && other._path == _path;
+
+  @override
+  int get hashCode => _path.hashCode;
 }
 
 /// The Hero tag a thumbnail and the viewer share. [scope] keeps two places that show
@@ -226,7 +291,7 @@ class _ViewerState extends State<_Viewer> with SingleTickerProviderStateMixin {
               child: Center(
                 child: Hero(
                   tag: photoHeroTag(p.url, widget.scope),
-                  child: PhotoImage(p.url, fit: BoxFit.contain, semanticLabel: p.label ?? 'Photo ${i + 1} of $n'),
+                  child: PhotoImage(p.url, fit: BoxFit.contain, full: true, semanticLabel: p.label ?? 'Photo ${i + 1} of $n'),
                 ),
               ),
             );

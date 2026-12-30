@@ -5,7 +5,6 @@
 // bar with icon + label that slides away while the keyboard is up. Together is
 // always in the bar; until you're signed in to the cloud it's the introduction.
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:app_links/app_links.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -14,15 +13,18 @@ import 'package:flutter/services.dart';
 
 import 'package:brewdiary_core/date.dart';
 import 'package:brewdiary_core/menus.dart';
+import 'package:brewdiary_ui/shortcuts.dart';
 import 'data/auth.dart';
 import 'data/base.dart';
 import 'data/entries.dart';
 import 'data/reminder.dart';
 import 'data/settings.dart';
+import 'device/scan.dart';
 import 'ui/screens/bartender_screen.dart';
 import 'ui/screens/calendar_screen.dart';
 import 'ui/screens/discover_screen.dart';
 import 'ui/screens/landing_screen.dart';
+import 'ui/screens/going_out_screen.dart';
 import 'ui/screens/menu_screen.dart';
 import 'ui/screens/morning_after.dart';
 import 'ui/screens/party_screens.dart';
@@ -147,8 +149,37 @@ class _ShellState extends State<Shell> {
     if (Shell.deepLinks) _listenForLinks();
     ReminderStore.instance.openToday.addListener(_openToday);
     ReminderStore.instance.openMorning.addListener(_openMorning);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _openMorning());
+    ReminderStore.instance.openGoingOut.addListener(_openGoingOut);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _openMorning();
+      _openGoingOut();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) => _openToday());
+    // Long-press the app icon (Android and iOS).
+    AppShortcuts.listen(_shortcut);
+    AppShortcuts.show(const [
+      (type: 'log', title: 'Log a drink', androidIcon: 'ic_shortcut_log'),
+      (type: 'scan', title: 'Scan a table', androidIcon: 'ic_shortcut_scan'),
+      (type: 'going_out', title: 'Your tables', androidIcon: 'ic_shortcut_tables'),
+      (type: 'ninkasi', title: 'Ask Ninkasi', androidIcon: 'ic_shortcut_ninkasi'),
+    ]);
+  }
+
+  /// A long-press shortcut on the app icon was tapped (or opened the app).
+  Future<void> _shortcut(String type) async {
+    await _whenSignInSettles();
+    if (!mounted) return;
+    switch (type) {
+      case 'log':
+        _select(Tab.calendar);
+        ReminderStore.instance.openToday.value = true;
+      case 'scan':
+        unawaited(scanToOpen(context));
+      case 'going_out':
+        unawaited(navigatorKey.currentState?.push(MaterialPageRoute(builder: (_) => const GoingOutScreen())));
+      case 'ninkasi':
+        _select(Tab.ninkasi);
+    }
   }
 
   @override
@@ -156,6 +187,7 @@ class _ShellState extends State<Shell> {
     if (_live == this) _live = null;
     ReminderStore.instance.openToday.removeListener(_openToday);
     ReminderStore.instance.openMorning.removeListener(_openMorning);
+    ReminderStore.instance.openGoingOut.removeListener(_openGoingOut);
     _links?.cancel();
     for (final c in _scrollers.values) {
       c.dispose();
@@ -192,6 +224,14 @@ class _ShellState extends State<Shell> {
     navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const MorningAfterScreen()));
   }
 
+  /// A going-out reminder was tapped: your tables, the queue and your credit.
+  void _openGoingOut() {
+    final pending = ReminderStore.instance.openGoingOut;
+    if (!pending.value || navigatorKey.currentState == null || !mounted) return;
+    pending.value = false;
+    navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const GoingOutScreen()));
+  }
+
   void _route(Uri uri) {
     // Home-screen widgets open brewdiary://quick/<water|cigarette> and brewdiary://split.
     if (uri.scheme == 'brewdiary') {
@@ -219,6 +259,10 @@ class _ShellState extends State<Shell> {
         // same link: order there and collect by number.
         final code = tableCodeFrom(uri);
         if (code != null) nav.push(MaterialPageRoute(builder: (_) => TableMenuScreen(code: code)));
+      case 'v':
+        // A place's page (bwdy.site/v/<slug>, 061/062): hours, offers, book a table.
+        final slug = seg[1].toLowerCase();
+        if (RegExp(r'^[a-z0-9][a-z0-9-]{1,62}$').hasMatch(slug)) nav.push(MaterialPageRoute(builder: (_) => VenuePageScreen(slug: slug)));
       case 'ready':
         // A venue's ready board is for a screen on the wall: the browser shows it.
         launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -307,7 +351,9 @@ class _ShellState extends State<Shell> {
         // Every visited tab stays alive (scroll position, a half-typed message,
         // the Ninkasi chat); only the current one animates. A different person
         // signing in starts from a clean slate.
-        return Stack(children: [
+        // One shared backdrop for the frosted top bar and the tab bar: the engine
+        // reads what's behind them once, not once per bar.
+        return BackdropGroup(child: Stack(children: [
           Positioned.fill(
             child: FadeThroughStack(
               key: ValueKey(auth.meId ?? 'guest'),
@@ -324,141 +370,20 @@ class _ShellState extends State<Shell> {
               ],
             ),
           ),
-          Positioned(left: 0, right: 0, bottom: 0, child: _TabBarHost(tabs: tabs, current: _tab, onSelect: _select)),
-        ]);
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: FloatingTabBar(
+              tabs: [for (final t in tabs) ShellTab(t.name, _tabLabels[t]!)],
+              current: tabs.indexOf(_tab),
+              onSelect: (i) => _select(tabs[i]),
+            ),
+          ),
+        ]));
       },
     );
   }
 }
 
-/// Hides the tab bar while the keyboard is up, so it never covers a field. Kept
-/// apart from the shell so the pages don't rebuild when the keyboard moves.
-class _TabBarHost extends StatelessWidget {
-  final List<Tab> tabs;
-  final Tab current;
-  final ValueChanged<Tab> onSelect;
-  const _TabBarHost({required this.tabs, required this.current, required this.onSelect});
-
-  @override
-  Widget build(BuildContext context) {
-    final bd = context.bd;
-    final keyboard = KeyboardScope.isUp(context);
-    return IgnorePointer(
-      ignoring: keyboard,
-      child: AnimatedOpacity(
-        opacity: keyboard ? 0 : 1,
-        duration: Motion.fast,
-        child: Stack(alignment: Alignment.bottomCenter, clipBehavior: Clip.none, children: [
-          // A soft fade under the floating bar, so content scrolling beneath it
-          // recedes instead of competing with the tabs.
-          Positioned.fill(
-            top: -28,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [bd.base.withValues(alpha: 0), bd.base.withValues(alpha: bd.dark ? .72 : .6)],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          AnimatedSlide(
-            offset: keyboard ? const Offset(0, 1.4) : Offset.zero,
-            duration: Motion.med,
-            curve: Motion.curve,
-            child: _TabBar(tabs: tabs, current: current, onSelect: onSelect),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
-class _TabBar extends StatelessWidget {
-  final List<Tab> tabs;
-  final Tab current;
-  final ValueChanged<Tab> onSelect;
-  const _TabBar({required this.tabs, required this.current, required this.onSelect});
-
-  static const _labels = {Tab.calendar: 'Calendar', Tab.together: 'Together', Tab.ninkasi: 'Ninkasi', Tab.you: 'You'};
-
-  @override
-  Widget build(BuildContext context) {
-    final bd = context.bd;
-    final bottom = MediaQuery.of(context).padding.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(S.l, 0, S.l, bottom > 0 ? bottom : S.m),
-      // On a foldable or tablet the bar stays phone-width, centred.
-      child: Center(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(rTile + 4),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-              child: Container(
-                height: 56,
-                decoration: BoxDecoration(
-                  color: bd.dark ? const Color(0xB31A1B22) : const Color(0xCCF7F4FA),
-                  borderRadius: BorderRadius.circular(rTile + 4),
-                  border: Border.all(color: bd.glassBorder, width: .8),
-                ),
-                child: Row(children: [
-                  for (final t in tabs)
-                    Expanded(
-                      child: Semantics(
-                        key: ValueKey('tab-${t.name}'),
-                        selected: t == current,
-                        button: true,
-                        label: _labels[t],
-                        excludeSemantics: true,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            if (t != current) Haptics.tick();
-                            onSelect(t);
-                          },
-                          child: Stack(alignment: Alignment.topCenter, children: [
-                            // The website's amber marker over the current tab.
-                            Positioned(
-                              top: 4,
-                              child: AnimatedContainer(
-                                duration: Motion.med,
-                                curve: Motion.curve,
-                                width: t == current ? 22 : 0,
-                                height: 3,
-                                decoration: BoxDecoration(color: bd.accent, borderRadius: BorderRadius.circular(99)),
-                              ),
-                            ),
-                            Positioned.fill(
-                              // Text-only, in the website's spaced capitals: the amber mark says where you are.
-                              // Large text: the label shrinks to fit instead of being cut off.
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: AnimatedDefaultTextStyle(
-                                    duration: Motion.fast,
-                                    style: T.sans(bd, size: 11.5, spacing: 11.5 * .16, weight: t == current ? FontWeight.w600 : FontWeight.w500, color: t == current ? bd.ink : bd.faint),
-                                    child: Text(_labels[t]!.toUpperCase(), maxLines: 1),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ]),
-                        ),
-                      ),
-                    ),
-                ]),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+const _tabLabels = {Tab.calendar: 'Calendar', Tab.together: 'Together', Tab.ninkasi: 'Ninkasi', Tab.you: 'You'};

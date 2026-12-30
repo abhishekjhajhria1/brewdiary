@@ -605,12 +605,12 @@ try {
   const listed = disc.rows.find((r) => r.slug && r.name === "Verify Tap Room");
   ok("a VERIFIED venue is listed (signed-out, like a directory)", Boolean(listed));
 
-  // THE WALL. A listing carries a name and a city. It must NOT carry the offer —
-  // that's alcohol advertising, illegal in India and banned outright elsewhere.
+  // A listing carries a name, a city and (since 062) the place's best public offer — never
+  // its private perk card, a price or a drink.
   const cols = Object.keys(disc.rows[0] ?? {});
   ok(
-    "a listing carries NO perk, reward, price or drink",
-    !cols.some((c) => /perk|reward|price|drink|offer|threshold/i.test(c)),
+    "a listing carries NO perk card, reward, price or drink",
+    !cols.some((c) => /perk|reward|price|drink|threshold/i.test(c)),
   );
 
   // Deny-by-default reaches here too: no bar layer → no listing. (A second, verified
@@ -1500,6 +1500,16 @@ try {
     ok("a chef can't open tabs", await refused(() => as(chef, `select public.open_tab($1,$2,$3,null,2)`, [bistro, randomUUID(), t1])));
     const n = (await as(waiter, `select public.add_order_lines($1, $2::jsonb) n`, [tab, JSON.stringify([{ item: paneer, qty: 2, note: "less spicy" }, { item: negroni, qty: 1, seat: 2 }, { item: soda, qty: 1 }])])).rows[0].n;
     ok("a server takes an order; each line priced by the server", n === 3);
+    if ((await db.query(`select to_regclass('public.venue_signals') r`)).rows[0].r) {
+      // 060: the order pinged the venue's live signal, so the bar's screen hears it at once.
+      ok("an order pings the venue's live signal — a topic, never the order (060)",
+        (await db.query(`select count(*)::int n from public.venue_signals where venue_id = $1 and topic = 'lines'`, [bistro])).rows[0].n === 1);
+      ok("…the kitchen at this venue can hear it", (await as(chef, `select count(*)::int n from public.venue_signals where venue_id = $1`, [bistro])).rows[0].n > 0);
+      const outsider = await mkUser("Outsider", `vf-outsider-${t}`);
+      ok("…someone who doesn't work here hears nothing", (await as(outsider, `select count(*)::int n from public.venue_signals where venue_id = $1`, [bistro])).rows[0].n === 0);
+      ok("…and no app can write a signal, not even the owner's",
+        await refused(() => as(owner, `insert into public.venue_signals (venue_id, topic) values ($1, 'bookings')`, [bistro])));
+    }
     const lines = (await db.query(`select * from public.order_lines where tab_id = $1`, [tab])).rows;
     const lineOf = (name) => lines.find((l) => l.name === name);
     ok("the paneer goes to the kitchen, the negroni to the bar", lineOf("Paneer Tikka").station === "kitchen" && lineOf("Negroni").station === "bar");
@@ -2315,6 +2325,180 @@ try {
     await db.query(`insert into public.stock_moves (venue_id, product_id, qty, reason) values ($1,$2,6,'receive')`, [store, prod]);
     const shelf = (await anon(`select * from public.store_shelf($1)`, [`vf59-store-${t}`])).rows;
     ok("the store's shelf is public: what's in stock, at its price, never the count", shelf.some((p) => p.product_id === prod && Number(p.price) === 3200) && !shelf.some((p) => p.product_id === empty) && !shelf.some((p) => "on_hand" in p || "qty" in p));
+  }
+  if ((await db.query(`select to_regprocedure('public.request_booking(uuid,text,timestamptz,int,text,text)') f`)).rows[0].f) {
+    console.log("\n── 30. going out: a place's page, a table from the app, the queue, a word after (061) ──");
+    const t = Date.now();
+    const guest = await mkUser("Asha", `vf-guest61-${t}`);
+    const guest2 = await mkUser("Ravi", `vf-guest61b-${t}`);
+    const hostess = await mkUser("Host", `vf-host61-${t}`);
+    const cook = await mkUser("Cook", `vf-cook61-${t}`);
+    const place = randomUUID();
+    const slug = `vf61-place-${t}`;
+    await as(owner, `insert into public.venues (id, name, slug, created_by, kind, serves_alcohol, country) values ($1,'Verify Terrace',$2,$3,'restaurant',true,'IN')`, [place, slug, owner]);
+    await as(owner, `insert into public.venue_staff (venue_id, user_id, role) values ($1,$2,'owner')`, [place, owner]);
+    await seat(place, hostess, "host");
+    await seat(place, cook, "kitchen");
+    await db.query(`update public.venues set verified = true where id = $1`, [place]);
+
+    // The page.
+    ok("a place starts NOT taking app bookings or a phone queue", (await db.query(`select bookings_open b, queue_open q from public.venues where id = $1`, [place])).rows[0].b === false);
+    ok("a page's highlights come from the fixed list only", await refused(() => as(owner, `update public.venues set highlights = array['free_shots'] where id = $1`, [place])));
+    ok("opening hours must be well-formed", await refused(() => as(owner, `update public.venues set hours = '{"9": ["18:00","23:00"]}'::jsonb where id = $1`, [place])));
+    await as(owner, `update public.venues set about = 'Rooftop dinners', price_band = 3, highlights = array['rooftop','live_music'], bookings_open = true, booking_max_party = 6, queue_open = true where id = $1`, [place]);
+    const page = (await anon(`select public.venue_page($1) p`, [slug])).rows[0].p;
+    ok("anyone can read the page: about, price band, highlights, booking open", page && page.about === "Rooftop dinners" && page.price_band === 3 && page.bookings_open === true);
+    ok("…no id, and never the private perk cards", page && !("id" in page) && !Object.keys(page).some((k) => /perk/.test(k)));
+
+    // A table from the app.
+    const bid = randomUUID();
+    const st = (await as(guest, `select public.request_booking($1,$2,now() + interval '1 day',4,'window please','birthday') s`, [bid, slug])).rows[0].s;
+    ok("a guest asks for a table; the place confirms it (requested)", st === "requested");
+    ok("…asking again with the same id (a retry) changes nothing", (await as(guest, `select public.request_booking($1,$2,now() + interval '1 day',4,null,null) s`, [bid, slug])).rows[0].s === "requested");
+    const row = (await db.query(`select name, booked_by, source, occasion, phone from public.reservations where id = $1`, [bid])).rows[0];
+    ok("…it carries the guest's display name and occasion, never a phone number", row.name === "Asha" && row.booked_by === guest && row.source === "app" && row.occasion === "birthday" && row.phone === null);
+    ok("a party bigger than the place's limit is refused", await refused(() => as(guest, `select public.request_booking($1,$2,now() + interval '2 days',9,null,null)`, [randomUUID(), slug])));
+    ok("a booking five minutes from now is refused", await refused(() => as(guest, `select public.request_booking($1,$2,now() + interval '5 minutes',2,null,null)`, [randomUUID(), slug])));
+    ok("the kitchen can't answer a booking", await refused(() => as(cook, `select public.answer_booking($1,true,null)`, [bid])));
+    await as(hostess, `select public.answer_booking($1,true,null)`, [bid]);
+    const mine = (await as(guest, `select * from public.my_bookings()`)).rows;
+    ok("the host confirms; the guest sees it booked, with the occasion", mine.some((b) => b.id === bid && b.status === "booked" && b.occasion === "birthday"));
+    ok("…and the place's country, so the phone shows the time on the place's clock", mine.some((b) => b.id === bid && b.country === "IN"));
+    ok("staff can't put a booking in a guest's name", await refused(() => as(owner, `insert into public.reservations (id, venue_id, name, party, starts_at, booked_by, source) values ($1,$2,'Asha',2,now() + interval '1 day',$3,'app')`, [randomUUID(), place, guest])));
+    ok("…or change why they booked", await refused(() => as(owner, `update public.reservations set occasion = 'work' where id = $1`, [bid])));
+    await as(guest, `select public.cancel_my_booking($1)`, [bid]);
+    ok("the guest cancels; the place sees it cancelled (no-show numbers stay true)", (await db.query(`select status from public.reservations where id = $1`, [bid])).rows[0].status === "cancelled");
+    const d1 = randomUUID();
+    await as(guest2, `select public.request_booking($1,$2,now() + interval '3 days',2,null,null)`, [d1, slug]);
+    await as(hostess, `select public.answer_booking($1,false,'Private event that night')`, [d1]);
+    ok("a declined request tells the guest why", (await as(guest2, `select * from public.my_bookings()`)).rows.some((b) => b.id === d1 && b.status === "declined" && b.decline_reason === "Private event that night"));
+    await db.query(`update public.reservations set booked_by = null where id = $1`, [d1]);
+    ok("a deleted account's booking loses its name at once", (await db.query(`select name from public.reservations where id = $1`, [d1])).rows[0].name === "Party of 2");
+
+    // The queue from the phone.
+    const w1 = randomUUID(), w2 = randomUUID();
+    ok("a guest joins the queue from the page: first in line", (await as(guest, `select public.join_queue($1,$2,2) p`, [w1, slug])).rows[0].p === 1);
+    ok("…joining again keeps their place, not a second one", (await as(guest, `select public.join_queue($1,$2,2) p`, [randomUUID(), slug])).rows[0].p === 1);
+    await db.query(`update public.waitlist set created_at = created_at - interval '1 minute' where id = $1`, [w1]);
+    ok("a second guest is second", (await as(guest2, `select public.join_queue($1,$2,3) p`, [w2, slug])).rows[0].p === 2);
+    ok("staff can't add someone to the queue in a guest's name", await refused(() => as(hostess, `insert into public.waitlist (id, venue_id, name, party, joined_by) values ($1,$2,'Ravi',2,$3)`, [randomUUID(), place, guest2])));
+    await as(hostess, `update public.waitlist set status = 'ready' where id = $1`, [w1]);
+    const q = (await as(guest, `select * from public.my_queue()`)).rows;
+    ok("the host marks them ready; their phone says so", q.length === 1 && q[0].status === "ready" && q[0].ready_at !== null);
+    ok("…and the guest behind moves up to first", (await as(guest2, `select * from public.my_queue()`)).rows[0].place === 1);
+
+    // A quiet word after.
+    ok("someone who wasn't there can't leave a word", await refused(() => as(guest2, `select public.leave_feedback($1,$2,'not_great','meh',false)`, [randomUUID(), slug])));
+    const vb = randomUUID();
+    await as(guest, `select public.request_booking($1,$2,now() + interval '30 minutes',2,null,null)`, [vb, slug]);
+    await as(hostess, `select public.answer_booking($1,true,null)`, [vb]);
+    ok("after a booking, the place asks how it went", (await as(guest, `select * from public.feedback_due()`)).rows.some((r) => r.slug === slug));
+    const fb = randomUUID();
+    await as(guest, `select public.leave_feedback($1,$2,'loved','The window table was perfect',false)`, [fb, slug]);
+    ok("…once a day per place", await refused(() => as(guest, `select public.leave_feedback($1,$2,'good',null,false)`, [randomUUID(), slug])));
+    const inbox = (await as(owner, `select * from public.venue_feedback_list($1, 30)`, [place])).rows;
+    ok("the place reads it — anonymous, as the guest chose", inbox.length === 1 && inbox[0].feeling === "loved" && inbox[0].from_name === null && !("author" in inbox[0]));
+    ok("…the kitchen can't read feedback", await refused(() => as(cook, `select * from public.venue_feedback_list($1, 30)`, [place])));
+    ok("…and nobody reads the table directly, not even the owner", (await as(owner, `select count(*)::int n from public.venue_feedback where venue_id = $1`, [place])).rows[0].n === 0);
+    await as(owner, `select public.reply_feedback($1,'Thank you — see you on the roof!')`, [fb]);
+    ok("the place replies; the guest sees the reply", (await as(guest, `select * from public.my_feedback()`)).rows.some((f) => f.id === fb && f.reply === "Thank you — see you on the roof!"));
+    ok("a word after pings the place's live line", (await db.query(`select count(*)::int n from public.venue_signals where venue_id = $1 and topic = 'feedback'`, [place])).rows[0].n === 1);
+    ok("…and earns nothing: no spark, no perk for writing it", (await db.query(`select count(*)::int n from public.point_events where subject_user_id = $1 and created_at > now() - interval '1 minute'`, [guest])).rows[0].n === 0);
+  }
+  if ((await db.query(`select to_regprocedure('public.settle_tab(uuid,jsonb,numeric,text,uuid,numeric)') f`)).rows[0].f) {
+    console.log("\n── 31. running late, offers, and cashback with a date to spend it by (062) ──");
+    const t = Date.now();
+    const guest = await mkUser("Kiran", `vf-guest62-${t}`);
+    const cashier = await mkUser("Cashier", `vf-cash62-${t}`);
+    const place = randomUUID();
+    const slug = `vf62-grill-${t}`;
+    await db.query(`insert into public.venues (id, name, slug, created_by, kind, serves_alcohol, country, verified, bookings_open) values ($1,'Verify Grill',$2,$3,'restaurant',true,'IN',true,true)`, [place, slug, owner]);
+    await seat(place, owner, "owner");
+    await seat(place, cashier, "supervisor");
+
+    // Running late.
+    const bid = randomUUID();
+    await as(guest, `select public.request_booking($1,$2,now() + interval '1 hour',2,null,null)`, [bid, slug]);
+    await as(owner, `select public.answer_booking($1,true,null)`, [bid]);
+    await as(guest, `select public.running_late($1,15)`, [bid]);
+    ok("a guest says they're running 15 minutes late; the place sees it", (await db.query(`select late_min from public.reservations where id = $1`, [bid])).rows[0].late_min === 15);
+    ok("…and so does the guest's own list", (await as(guest, `select * from public.my_bookings()`)).rows.some((b) => b.id === bid && b.late_min === 15));
+    ok("staff can't mark a guest as running late", await refused(() => as(owner, `update public.reservations set late_min = 30 where id = $1`, [bid])));
+    ok("…nor can anyone else", await refused(() => as(cashier, `select public.running_late($1,10)`, [bid])));
+    const far = randomUUID();
+    await as(guest, `select public.request_booking($1,$2,now() + interval '2 days',2,null,null)`, [far, slug]);
+    ok("running late is for tonight's table, not one two days out", await refused(() => as(guest, `select public.running_late($1,10)`, [far])));
+
+    // Offers.
+    ok("a supervisor can't create offers", await refused(() => as(cashier, `select public.save_offer($1,$2::jsonb)`, [place, JSON.stringify({ title: "Free for all", kind: "discount", value_type: "percent", value: 90 })])));
+    ok("a percent offer can't be more than 100%", await refused(() => as(owner, `select public.save_offer($1,$2::jsonb)`, [place, JSON.stringify({ title: "Too good", kind: "discount", value_type: "percent", value: 120 })])));
+    const disc = (await as(owner, `select public.save_offer($1,$2::jsonb) id`, [place, JSON.stringify({ id: randomUUID(), title: "20% off the bill", kind: "discount", value_type: "percent", value: 20, max_amount: 500 })])).rows[0].id;
+    const cash = (await as(owner, `select public.save_offer($1,$2::jsonb) id`, [place, JSON.stringify({ id: randomUUID(), title: "10% back as credit", kind: "cashback", value_type: "percent", value: 10, credit_days: 30 })])).rows[0].id;
+    const page = (await anon(`select public.venue_page($1) p`, [slug])).rows[0].p;
+    ok("anyone sees the offers on the place's page", page && page.offers.length === 2 && page.offers.every((o) => o.live_now === true));
+    ok("…and that they cover drinks here (India allows it)", page && page.offers_cover_alcohol === true);
+    ok("Discover shows the place's best offer", (await anon(`select * from public.discover_venues('IN', 100)`)).rows.some((v) => v.slug === slug && v.offer === "20% off the bill"));
+
+    const food = randomUUID(), drink = randomUUID();
+    await db.query(`insert into public.venue_menu_items (id, venue_id, section, name, price, kind) values ($1,$3,'Food','Paneer tikka',600,'food'), ($2,$3,'Drinks','Negroni',700,'cocktail')`, [food, drink, place]);
+    const mkTab = async (lines) => {
+      const id = randomUUID();
+      await db.query(`insert into public.tabs (id, venue_id, status) values ($1,$2,'open')`, [id, place]);
+      for (const [item, price, qty] of lines) {
+        await db.query(`insert into public.order_lines (tab_id, venue_id, menu_item_id, name, unit_price, qty, station) values ($1,$2,$3,'x',$4,$5,'bar')`, [id, place, item, price, qty]);
+      }
+      return id;
+    };
+    const tab1 = await mkTab([[food, 600, 1], [drink, 700, 1]]);
+    ok("the bill shows the offers on right now", (await as(cashier, `select * from public.bill_offers($1)`, [tab1])).rows.length === 2);
+    const code = (await as(guest, `select * from public.my_guest_code()`)).rows[0].code;
+    const pv = (await as(cashier, `select public.bill_preview($1,$2,$3,0) p`, [tab1, code, disc])).rows[0].p;
+    ok("the server works out the bill: 20% off ₹1,300 is ₹260, ₹1,040 due — with the guest's name from their card",
+      Number(pv.subtotal) === 1300 && Number(pv.discount) === 260 && Number(pv.due) === 1040 && pv.guest_name === "Kiran");
+    const s1 = (await as(cashier, `select public.settle_tab($1,$2::jsonb,null,$3,$4,0) s`, [tab1, JSON.stringify([{ method: "UPI", amount: 1300 }]), code, cash])).rows[0].s;
+    ok("cashback: 10% of ₹1,300 lands as ₹130 credit here", Number(s1.cashback) === 130);
+    const cr = (await db.query(`select amount, reason, expires_at > now() + interval '29 days' and expires_at < now() + interval '31 days' ok from public.wallet_credits where tab_id = $1`, [tab1])).rows[0];
+    ok("…with 30 days to spend it", cr && Number(cr.amount) === 130 && cr.reason === "cashback" && cr.ok);
+    ok("the tab keeps what happened (offer, cashback) — and still no guest on it", (await db.query(`select offer_id, cashback from public.tabs where id = $1`, [tab1])).rows[0].offer_id === cash);
+    ok("a guest can't write their own credit", await refused(() => as(guest, `insert into public.wallet_credits (user_id, venue_id, amount, reason, expires_at) values ($1,$2,1000,'cashback',now() + interval '1 year')`, [guest, place])));
+    ok("…or read the credit table directly", (await as(guest, `select count(*)::int n from public.wallet_credits`)).rows[0].n === 0);
+    const w = (await as(guest, `select * from public.my_wallet()`)).rows;
+    ok("the guest sees ₹130 live credit and when it runs out", w.length === 1 && Number(w[0].remaining) === 130 && w[0].state === "live" && w[0].venue === "Verify Grill");
+    const tab2 = await mkTab([[food, 1000, 1]]);
+    ok("the same offer twice in a day is refused", await refused(() => as(cashier, `select public.settle_tab($1,'[]'::jsonb,null,$2,$3,0)`, [tab2, code, cash])));
+    const s2 = (await as(cashier, `select public.settle_tab($1,$2::jsonb,null,$3,$4,100) s`, [tab2, JSON.stringify([{ method: "Cash", amount: 700 }]), code, disc])).rows[0].s;
+    ok("next bill: 20% off ₹1,000, ₹100 of credit spent, ₹700 due", Number(s2.discount) === 200 && Number(s2.credit_used) === 100 && Number(s2.due) === 700);
+    ok("…₹30 of credit left", Number((await as(guest, `select * from public.my_wallet()`)).rows[0].remaining) === 30);
+    const tab3 = await mkTab([[food, 600, 1]]);
+    ok("spending more credit than they have is refused", await refused(() => as(cashier, `select public.settle_tab($1,'[]'::jsonb,null,$2,null,500)`, [tab3, code])));
+    ok("cashback without the guest's card is refused", await refused(() => as(cashier, `select public.settle_tab($1,'[]'::jsonb,null,null,$2,0)`, [tab3, cash])));
+    const mine = (await as(cashier, `select * from public.my_guest_code()`)).rows[0].code;
+    ok("staff can't settle their own bill with an offer or credit", await refused(() => as(cashier, `select public.settle_tab($1,'[]'::jsonb,null,$2,$3,0)`, [tab3, mine, disc])));
+    ok("an app can't ask anyone's balance", await refused(() => as(guest, `select public.wallet_balance($1,$2)`, [guest, place])));
+    await db.query(`update public.wallet_credits set expires_at = now() - interval '1 minute' where tab_id = $1`, [tab1]);
+    ok("credit past its date can't be spent", Number((await as(cashier, `select public.bill_preview($1,$2,null,0) p`, [tab3, code])).rows[0].p.credit_available) === 0);
+    ok("…and shows as expired", (await as(guest, `select * from public.my_wallet()`)).rows[0].state === "expired");
+    ok("a supervisor can't give credit", await refused(() => as(cashier, `select public.goodwill_credit($1,$2,250,'sorry',7)`, [place, code])));
+    await as(owner, `select public.goodwill_credit($1,$2,250,'Sorry about the wait',7)`, [place, code]);
+    ok("a manager gives ₹250 goodwill credit for a week", (await as(guest, `select * from public.my_wallet()`)).rows.some((c) => c.reason === "goodwill" && Number(c.remaining) === 250 && c.state === "live"));
+    const stats = (await as(owner, `select * from public.venue_offer_stats($1,30)`, [place])).rows;
+    ok("the place sees how each offer did (counts and money, never a guest)", stats.some((x) => x.offer_id === cash && x.bills === 1 && Number(x.cashback) === 130) && !stats.some((x) => "user_id" in x));
+    const tot = (await as(owner, `select public.venue_credit_totals($1) t`, [place])).rows[0].t;
+    ok("…and its credit book: ₹250 out, ₹100 spent, ₹30 ran out", Number(tot.outstanding) === 250 && Number(tot.spent_30d) === 100 && Number(tot.expired_30d) === 30);
+
+    // Where the law says no to drink offers, an offer covers the food.
+    const uk = randomUUID();
+    await db.query(`insert into public.venues (id, name, slug, created_by, kind, serves_alcohol, country, verified) values ($1,'Verify Pub',$2,$3,'bar',true,'GB',true)`, [uk, `vf62-pub-${t}`, owner]);
+    await seat(uk, owner, "owner");
+    const ukOffer = (await as(owner, `select public.save_offer($1,$2::jsonb) id`, [uk, JSON.stringify({ id: randomUUID(), title: "20% off", kind: "discount", value_type: "percent", value: 20 })])).rows[0].id;
+    const pie = randomUUID(), ale = randomUUID();
+    await db.query(`insert into public.venue_menu_items (id, venue_id, section, name, price, kind) values ($1,$3,'Food','Pie',1000,'food'), ($2,$3,'Drinks','Ale',1000,'beer')`, [pie, ale, uk]);
+    const ukTab = randomUUID();
+    await db.query(`insert into public.tabs (id, venue_id, status) values ($1,$2,'open')`, [ukTab, uk]);
+    await db.query(`insert into public.order_lines (tab_id, venue_id, menu_item_id, name, unit_price, qty, station) values ($1,$2,$3,'Pie',1000,1,'kitchen'), ($1,$2,$4,'Ale',1000,1,'bar')`, [ukTab, uk, pie, ale]);
+    const ukPv = (await as(owner, `select public.bill_preview($1,null,$2,0) p`, [ukTab, ukOffer])).rows[0].p;
+    ok("in the UK an offer covers the food, not the drink (the law's row says so)", Number(ukPv.covered) === 1000 && Number(ukPv.discount) === 200 && ukPv.alcohol_covered === false);
+    ok("…and the page says so", (await anon(`select public.venue_page($1) p`, [`vf62-pub-${t}`])).rows[0].p.offers_cover_alcohol === false);
   }
 } catch (e) {
   console.log(`\n!! harness crashed: ${e.message}`);

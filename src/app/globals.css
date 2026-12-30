@@ -18,6 +18,7 @@
   /* text */
   --ink: #1c1822;
   --muted: #5d5668;
+  --good: #2e7650; /* status: open now, on now — the apps' Tone.good */
   --faint: #8b8398;
   /* hairlines (used rarely now — glass borders carry structure) */
   --line: rgba(28, 24, 34, 0.1);
@@ -49,6 +50,7 @@
   --paper: var(--base);
   --ink: #f0ebe2;
   --muted: #a59c93;
+  --good: #8cc7a4;
   --faint: #6f6760;
   --line: rgba(240, 235, 226, 0.12);
   --line-strong: rgba(240, 235, 226, 0.22);
@@ -77,6 +79,7 @@
   --color-canvas: var(--base);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
+  --color-good: var(--good);
   --color-faint: var(--faint);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);

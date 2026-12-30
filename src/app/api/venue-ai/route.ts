@@ -1,4 +1,3 @@
-import OpenAI from "openai";
 import {
   ADVISOR_SYSTEM_PROMPT,
   summarizeInsights,
@@ -6,6 +5,7 @@ import {
   type ChatMessage,
 } from "@/lib/venueAdvisor";
 import { rateLimit, clientKey } from "@/lib/ratelimit";
+import { aiProviders, streamChat } from "@/lib/aiProviders";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,8 +24,6 @@ const MAX_TOTAL_CHARS = 6_000;
 const RATE_LIMIT = 15;
 const RATE_WINDOW_MS = 60_000;
 
-const BASE_URL = process.env.AI_BASE_URL || "https://api.groq.com/openai/v1";
-const MODEL = process.env.AI_MODEL || "llama-3.3-70b-versatile";
 
 function isChatMessage(m: unknown): m is ChatMessage {
   if (typeof m !== "object" || m === null) return false;
@@ -123,25 +121,25 @@ export async function POST(req: Request) {
   const totalChars = messages.reduce((n, m) => n + m.content.length, 0);
   if (totalChars > MAX_TOTAL_CHARS) return new Response("Message too long", { status: 413 });
 
-  const key = process.env.AI_API_KEY;
-  if (!key) return unavailable(503, "Ninkasi isn't switched on yet.");
+  const providers = aiProviders();
+  if (providers.length === 0) return unavailable(503, "Ninkasi isn't switched on yet.");
 
   // No follow-up question means "read my numbers" — the opening briefing.
   const turns: ChatMessage[] =
     messages.length > 0 ? messages : [{ role: "user", content: "Read my numbers and tell me what to do next." }];
 
-  const client = new OpenAI({ apiKey: key, baseURL: BASE_URL });
   try {
-    const completion = await client.chat.completions.create({
-      model: MODEL,
-      stream: true,
-      temperature: 0.7,
-      max_tokens: 420,
-      messages: [
-        { role: "system", content: ADVISOR_SYSTEM_PROMPT + summarizeInsights(brief) },
-        ...turns.map((m) => ({ role: m.role, content: m.content })),
-      ],
-    });
+    const { stream: completion, provider } = await streamChat(
+      {
+        temperature: 0.7,
+        max_tokens: 420,
+        messages: [
+          { role: "system", content: ADVISOR_SYSTEM_PROMPT + summarizeInsights(brief) },
+          ...turns.map((m) => ({ role: m.role, content: m.content })),
+        ],
+      },
+      providers,
+    );
 
     const encoder = new TextEncoder();
     const body = new ReadableStream<Uint8Array>({
@@ -163,7 +161,7 @@ export async function POST(req: Request) {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
         "Cache-Control": "no-store",
-        "x-advisor-model": MODEL,
+        "x-advisor-model": provider.model,
       },
     });
   } catch {

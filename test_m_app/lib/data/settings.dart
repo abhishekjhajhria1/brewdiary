@@ -42,6 +42,20 @@ class HapticsStore extends ChangeNotifier {
   }
 }
 
+/// "Lighter glass": the frosted blur off, for phones and tablets that stutter under
+/// it. Surfaces turn firm instead, so nothing gets harder to read. main.dart hands the
+/// choice to the shared look (`Blur.setting` in packages/brewdiary_ui).
+class GlassStore extends ChangeNotifier {
+  static final instance = GlassStore();
+  static const _key = 'brewdiary.glass.v1';
+  bool get lighter => Prefs.getString(_key) == 'lighter';
+
+  void set(bool lighter) {
+    Prefs.setString(_key, lighter ? 'lighter' : 'full');
+    notifyListeners();
+  }
+}
+
 // ── calendar view (month | year) ─────────────────────────────────────────────
 enum CalendarView { month, year }
 

@@ -60,6 +60,7 @@ Project → Settings → **Environment Variables**, for **Production**. Copy the
 | `AI_API_KEY` | Groq key (Ninkasi's brain) | **SECRET** |
 | `AI_BASE_URL` | `https://api.groq.com/openai/v1` | secret |
 | `AI_MODEL` | `llama-3.3-70b-versatile` | secret |
+| `AI_FALLBACK_1_API_KEY` / `_BASE_URL` / `_MODEL` | Optional. Tried when the first provider answers 429 or is down (also `_2_`, `_3_`). All three or it's skipped. See "Ninkasi on free tiers" below. | **SECRET** |
 | `AI_SUPABASE_URL` | The **AI** Supabase project URL | **SECRET** |
 | `AI_SUPABASE_SERVICE_KEY` | AI project service_role key | **SECRET** |
 | `AI_DB_SALT` | Your salt (never change it once live) | **SECRET** |
@@ -145,7 +146,50 @@ If all eleven pass, you're live.
 
 - **The AI rate limiter is in-memory**, so on serverless it's a *soft* cap per instance
   (`src/lib/ratelimit.ts`). Fine for launch; move to Upstash Redis if you get big.
-- **Free tiers** (Vercel + both Supabase projects) comfortably cover an early launch.
+- **Free tiers** (Vercel + both Supabase projects) comfortably cover an early launch — with three
+  catches, below.
+
+### The free plans' three catches (checked 28 Dec 2026 — check again before relying on them)
+
+1. **Vercel Hobby is non-commercial only.** Fine while nobody pays you. The day a venue pays, move to
+   Vercel Pro, or to Cloudflare Workers (the OpenNext adapter; the free plan's 3 MiB worker limit may
+   be too small for this build — Workers Paid is about $5/month).
+2. **Supabase Free keeps no backups** and pauses a project after a week with no activity. The nightly
+   backup below is the answer to the first; real use answers the second (the AI project can go quiet —
+   that only stops the training mirror, never the app).
+3. **Supabase Free's limits** that bite first: 1 GB of photos, 5 GB of downloads a month, 500 MB of
+   database, 200 realtime connections at once. The apps now decode thumbnails small, keep photos on
+   the phone after the first view and drop the live line in the background, which stretches all of
+   them. The first bill is Supabase Pro (about $25/month) once ~5–10 busy venues are live.
+
+### Backups — `.github/workflows/backup.yml`
+
+Every night (02:47 IST) it dumps the app database, compresses it and **encrypts** it (AES-256) before
+keeping it for 30 days as a workflow artifact — and in a Cloudflare R2 bucket too if those secrets are
+set. Repository → Settings → Secrets → Actions:
+
+| Secret | What |
+|---|---|
+| `SUPABASE_DB_URL` | Already set for the database checks. Without it the backup skips. |
+| `BACKUP_PASSPHRASE` | **Required to run** — a long random passphrase; keep a copy somewhere safe (a lost passphrase is a lost backup). |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Optional: also copy each backup to R2 (10 GB free). |
+
+Run it once by hand (Actions → nightly backup → Run workflow) and check the artifact appears. To
+restore: `gpg --batch --decrypt --passphrase "$BACKUP_PASSPHRASE" brewdiary-<date>.sql.gz.gpg | gunzip | psql "$TARGET_DB_URL"`.
+
+### Ninkasi on free tiers
+
+`src/lib/aiProviders.ts` tries the providers in order and moves on when one is rate-limited (429) or
+down; a malformed request stops there. On a free tier the **tokens-per-minute** cap is what you hit
+first, so set a fallback:
+
+- **Primary:** Groq's free tier (what `AI_BASE_URL` defaults to).
+- **Fallback 1:** Cloudflare Workers AI (`https://api.cloudflare.com/client/v4/accounts/<id>/ai/v1`,
+  a Workers AI model id, an API token) — 10,000 free "neurons" a day, and it can serve your own LoRA
+  fine-tune (free while in beta) once `ninkasi-ai/` has trained one.
+- **Never** a provider whose free tier keeps prompts for its own training for anything a guest wrote:
+  Gemini's unpaid tier says it does (and that people may read them) — fine for menus and outside
+  signals, not for diary chats.
 - **This unblocks Android:** once the site is live at a stable URL, the Capacitor app wraps it
   ([09](09-going-mobile-android.md)).
 - **Before a *public* launch** (not needed to deploy): a `/terms` page, error monitoring, and a named

@@ -168,6 +168,38 @@ class SupabaseBackend implements Backend {
 
   // ── venues ────────────────────────────────────────────────────────────────
   @override
+  Stream<String> serviceSignals(String venueId, {void Function(bool open)? onState}) {
+    RealtimeChannel? channel;
+    late final StreamController<String> out;
+    out = StreamController<String>(
+      onListen: () {
+        // venue_signals carries a venue, a topic and a time; RLS lets only this venue's
+        // active staff hear it, and Realtime checks that on every message (060).
+        channel = _c
+            .channel('venue-signals:$venueId')
+            .onPostgresChanges(
+              event: PostgresChangeEvent.all,
+              schema: 'public',
+              table: 'venue_signals',
+              filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'venue_id', value: venueId),
+              callback: (p) {
+                final topic = (p.newRecord['topic'] ?? p.oldRecord['topic']) as String?;
+                if (topic != null && !out.isClosed) out.add(topic);
+              },
+            )
+            .subscribe((status, _) => onState?.call(status == RealtimeSubscribeStatus.subscribed));
+      },
+      onCancel: () async {
+        final c = channel;
+        channel = null;
+        onState?.call(false);
+        if (c != null) await _c.removeChannel(c);
+      },
+    );
+    return out.stream;
+  }
+
+  @override
   Future<List<Venue>> myVenues() => _run(() async {
         final me = _me;
         List<Map<String, dynamic>> rows;
@@ -228,7 +260,7 @@ class SupabaseBackend implements Backend {
       });
 
   @override
-  Future<void> updateVenue(String venueId, {String? name, String? city, List<int>? quietNights, String? geohash, bool? servesAlcohol, bool? areaShare, bool? tableService, int? capacity, bool? ordersDirect, bool? ordersAnon}) => _run(() async {
+  Future<void> updateVenue(String venueId, {String? name, String? city, List<int>? quietNights, String? geohash, bool? servesAlcohol, bool? areaShare, bool? tableService, int? capacity, bool? ordersDirect, bool? ordersAnon, String? about, int? priceBand, List<String>? highlights, Map<int, (String, String)>? hours, bool? bookingsOpen, bool? bookingsAuto, int? bookingMaxParty, bool? queueOpen}) => _run(() async {
         final patch = <String, dynamic>{};
         if (name != null) {
           if (name.trim().isEmpty) throw const BackendError('Name can\'t be empty.');
@@ -246,6 +278,20 @@ class SupabaseBackend implements Backend {
           if (capacity > 20000) throw const BackendError('Capacity is 1 to 20,000 people.');
           patch['capacity'] = capacity > 0 ? capacity : null;
         }
+        if (about != null) {
+          if (about.trim().length > 280) throw const BackendError('A few lines: 280 characters at most.');
+          patch['about'] = about.trim().isEmpty ? null : about.trim();
+        }
+        if (priceBand != null) patch['price_band'] = priceBand > 0 ? priceBand.clamp(1, 4) : null;
+        if (highlights != null) {
+          if (highlights.length > 6) throw const BackendError('Six highlights at most.');
+          patch['highlights'] = highlights;
+        }
+        if (hours != null) patch['hours'] = Venue.hoursJson(hours);
+        if (bookingsOpen != null) patch['bookings_open'] = bookingsOpen;
+        if (bookingsAuto != null) patch['bookings_auto'] = bookingsAuto;
+        if (bookingMaxParty != null) patch['booking_max_party'] = bookingMaxParty.clamp(1, 40);
+        if (queueOpen != null) patch['queue_open'] = queueOpen;
         if (patch.isEmpty) return;
         await _c.from('venues').update(patch).eq('id', venueId);
         venueRev.bump();
@@ -1056,6 +1102,8 @@ class SupabaseBackend implements Backend {
               note: r['note'] as String?,
               status: r['status'] as String,
               createdAt: DateTime.parse(r['created_at'] as String).toLocal(),
+              fromPhone: r['joined_by'] != null,
+              readyAt: r['ready_at'] == null ? null : DateTime.parse(r['ready_at'] as String).toLocal(),
             ),
         ];
       });
@@ -1214,6 +1262,94 @@ class SupabaseBackend implements Backend {
         await _c.from('reservations').update({'status': status, 'tab_id': ?tabId}).eq('id', bookingId);
         bookingsRev.bump();
         floorRev.bump();
+      });
+
+  // ── going out (061) ───────────────────────────────────────────────────────
+  @override
+  Future<void> answerBooking(String bookingId, bool yes, {String? reason}) => _run(() async {
+        await _c.rpc('answer_booking', params: {'bid': bookingId, 'yes': yes, 'reason': (reason?.trim().isEmpty ?? true) ? null : reason!.trim()});
+        bookingsRev.bump();
+      });
+
+  @override
+  Future<List<GuestFeedback>> feedback(String venueId, {int days = 30}) => _run(() async {
+        final rows = await _c.rpc('venue_feedback_list', params: {'vid': venueId, 'days': days});
+        return [for (final r in rows as List) GuestFeedback.fromRow(Map<String, dynamic>.from(r as Map))];
+      });
+
+  @override
+  Future<void> replyFeedback(String feedbackId, String text) => _run(() async {
+        if (text.trim().isEmpty) throw const BackendError('A reply needs a few words.');
+        await _c.rpc('reply_feedback', params: {'fid': feedbackId, 'words': text.trim()});
+        feedbackRev.bump();
+      });
+
+  // ── offers and cashback (062) ─────────────────────────────────────────────
+  @override
+  Future<List<Offer>> offers(String venueId) => _run(() async {
+        final rows = await _c.from('venue_offers').select().eq('venue_id', venueId).order('created_at');
+        return [for (final r in rows) Offer.fromJson(r)];
+      });
+
+  @override
+  Future<String> saveOffer(String venueId, Offer offer) => _run(() async {
+        final j = offer.toJson();
+        if ('${j['id'] ?? ''}'.isEmpty) j['id'] = newId();
+        final id = await _c.rpc('save_offer', params: {'vid': venueId, 'o': j});
+        offersRev.bump();
+        return '$id';
+      });
+
+  @override
+  Future<void> setOfferActive(String offerId, bool on) => _run(() async {
+        await _c.rpc('set_offer_active', params: {'offer': offerId, 'on_now': on});
+        offersRev.bump();
+      });
+
+  @override
+  Future<List<OfferStat>> offerStats(String venueId, {int days = 30}) => _run(() async {
+        final rows = await _c.rpc('venue_offer_stats', params: {'vid': venueId, 'span': days});
+        return [for (final r in (rows as List)) OfferStat.fromRow(Map<String, dynamic>.from(r as Map))];
+      });
+
+  @override
+  Future<CreditTotals> creditTotals(String venueId) => _run(() async {
+        final j = await _c.rpc('venue_credit_totals', params: {'vid': venueId});
+        return CreditTotals.fromJson(Map<String, dynamic>.from(j as Map));
+      });
+
+  @override
+  Future<List<Offer>> billOffers(String tabId) => _run(() async {
+        final rows = await _c.rpc('bill_offers', params: {'tab': tabId});
+        return [for (final r in (rows as List)) Offer.fromJson(Map<String, dynamic>.from(r as Map))];
+      });
+
+  @override
+  Future<BillPreview> billPreview(String tabId, {String? guestCode, String? offerId, double useCredit = 0}) => _run(() async {
+        final j = await _c.rpc('bill_preview', params: {'tab': tabId, 'guest_code': guestCode, 'offer': offerId, 'use_credit': useCredit});
+        return BillPreview.fromJson(Map<String, dynamic>.from(j as Map));
+      });
+
+  @override
+  Future<BillPreview> settleTab(String tabId, List<Map<String, Object>> payments, {double? tip, String? guestCode, String? offerId, double useCredit = 0}) => _run(() async {
+        final j = await _c.rpc('settle_tab', params: {
+          'tab': tabId,
+          'payments': payments,
+          'tip_amount': tip,
+          'guest_code': guestCode,
+          'offer': offerId,
+          'use_credit': useCredit,
+        });
+        floorRev.bump();
+        offersRev.bump();
+        return BillPreview.fromJson(Map<String, dynamic>.from(j as Map));
+      });
+
+  @override
+  Future<DateTime> goodwillCredit(String venueId, String guestCode, double amount, {String? note, int days = 30}) => _run(() async {
+        final until = await _c.rpc('goodwill_credit', params: {'vid': venueId, 'guest_code': guestCode, 'amt': amount, 'words': note, 'days': days});
+        offersRev.bump();
+        return DateTime.parse('$until').toLocal();
       });
 
   // ── the door (052) ────────────────────────────────────────────────────────

@@ -33,6 +33,7 @@ class InboxScreen extends StatelessWidget {
           onRefresh: () async => floorRev.bump(),
           children: [
             Loader<List<InboxItem>>(
+              cacheKey: 'inbox:${venue.id}',
               load: () => Backend.i.inbox(venue.id),
               refresh: floorRev,
               retry: true,

@@ -42,6 +42,13 @@ abstract class Backend {
   Future<void> verifyEmailCode(String email, String code);
   Future<void> signOut();
 
+  // ── live service (060) ────────────────────────────────────────────────────
+  /// "Something changed" at [venueId], as it happens: a topic each time ('lines',
+  /// 'requests', 'calls', 'tabs', 'waitlist', 'door', 'menu', 'bookings'). Never the
+  /// data itself — screens read again through their own calls, under their own rules.
+  /// [onState] says whether the line is open, so polling can step in when it isn't.
+  Stream<String> serviceSignals(String venueId, {void Function(bool open)? onState});
+
   // ── venues ────────────────────────────────────────────────────────────────
   Future<List<Venue>> myVenues();
   Future<Venue> createVenue({
@@ -54,7 +61,9 @@ abstract class Backend {
     String? region,
   });
   /// [capacity] 0 clears it. [ordersDirect] / [ordersAnon]: how phone orders come in (059).
-  Future<void> updateVenue(String venueId, {String? name, String? city, List<int>? quietNights, String? geohash, bool? servesAlcohol, bool? areaShare, bool? tableService, int? capacity, bool? ordersDirect, bool? ordersAnon});
+  /// The page guests see (061): [about] '' clears it, [priceBand] 0 clears it, [hours] {}
+  /// clears them; [bookingsOpen] / [bookingsAuto] / [bookingMaxParty] / [queueOpen].
+  Future<void> updateVenue(String venueId, {String? name, String? city, List<int>? quietNights, String? geohash, bool? servesAlcohol, bool? areaShare, bool? tableService, int? capacity, bool? ordersDirect, bool? ordersAnon, String? about, int? priceBand, List<String>? highlights, Map<int, (String, String)>? hours, bool? bookingsOpen, bool? bookingsAuto, int? bookingMaxParty, bool? queueOpen});
   Future<void> deleteVenue(String venueId);
 
   Future<VerificationRequest?> verification(String venueId);
@@ -305,6 +314,36 @@ abstract class Backend {
   Future<List<Booking>> bookings(String venueId, DateTime from, DateTime to);
   Future<void> saveBooking(String venueId, Booking b, {bool isNew = false});
   Future<void> setBookingStatus(String bookingId, String status, {String? tabId});
+
+  // ── going out (061) ───────────────────────────────────────────────────────
+  /// Answer a booking a guest asked for in the app: yes, or no with a reason they see.
+  Future<void> answerBooking(String bookingId, bool yes, {String? reason});
+
+  /// The quiet words guests left after a visit, newest first (guests.card roles).
+  Future<List<GuestFeedback>> feedback(String venueId, {int days = 30});
+  Future<void> replyFeedback(String feedbackId, String text);
+
+  // ── offers and cashback (062) ──
+  /// This place's offers, on and off.
+  Future<List<Offer>> offers(String venueId);
+
+  /// Add or change an offer; returns its id.
+  Future<String> saveOffer(String venueId, Offer offer);
+  Future<void> setOfferActive(String offerId, bool on);
+  Future<List<OfferStat>> offerStats(String venueId, {int days = 30});
+  Future<CreditTotals> creditTotals(String venueId);
+
+  /// The offers a bill can take right now.
+  Future<List<Offer>> billOffers(String tabId);
+
+  /// The bill's numbers with the guest's card, an offer and credit — worked out by the server.
+  Future<BillPreview> billPreview(String tabId, {String? guestCode, String? offerId, double useCredit = 0});
+
+  /// Settle with an offer and/or credit (everything closeTab does, plus those).
+  Future<BillPreview> settleTab(String tabId, List<Map<String, Object>> payments, {double? tip, String? guestCode, String? offerId, double useCredit = 0});
+
+  /// A manager gives credit as a goodwill gesture; returns when it runs out.
+  Future<DateTime> goodwillCredit(String venueId, String guestCode, double amount, {String? note, int days = 30});
 
   // ── the door (052): counts, never people ──────────────────────────────────
   Future<DoorCount> doorCount(String venueId);

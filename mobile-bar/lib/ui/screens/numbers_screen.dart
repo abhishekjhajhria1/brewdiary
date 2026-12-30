@@ -46,6 +46,7 @@ class _NumbersScreenState extends State<NumbersScreen> {
         Segmented<int>(options: const [(7, '7 days'), (30, '30 days'), (90, '90 days')], value: _days, onChanged: (d) => setState(() => _days = d)),
         const SizedBox(height: S.m),
         Loader<VenueInsights?>(
+          cacheKey: 'insights:${v.id}:$_days',
           load: () => Backend.i.insights(v.id, days: _days),
           deps: _days,
           refresh: venueRev,
@@ -151,6 +152,7 @@ class LiveBoard extends StatelessWidget {
   Widget build(BuildContext context) {
     final bd = context.bd;
     return Loader<ServiceBoard>(
+      cacheKey: 'board:${venue.id}',
       load: () => Backend.i.serviceBoard(venue.id),
       refresh: floorRev,
       retry: true,
