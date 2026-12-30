@@ -428,6 +428,11 @@ class _ReminderGroup extends StatelessWidget {
               if (t != null) r.setTime(t);
             },
           ),
+        SettingRow(
+          title: 'Going out',
+          hint: 'Your table tonight (with "running late" a tap away), and credit before it runs out.',
+          trailing: BdToggle(on: r.goingOut, label: 'Going out reminders', onChanged: r.setGoingOut),
+        ),
       ]),
     );
   }

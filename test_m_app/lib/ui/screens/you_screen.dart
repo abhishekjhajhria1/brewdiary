@@ -26,6 +26,7 @@ import '../widgets/pickers.dart';
 import 'photo_studio.dart';
 import 'settings_screen.dart';
 import 'taste_card.dart';
+import 'year_story.dart';
 
 class YouScreen extends StatefulWidget {
   /// Source of the suggested to-try pick; tests seed it for stable screenshots.
@@ -85,7 +86,7 @@ class _YouScreenState extends State<YouScreen> {
             StreakStrip(stats: s, nights: entryStore.derived('logged', loggedDates).length),
             _BalanceCard(entries: entries),
             if (yr.total > 0) ...[
-              const SectionHeader('Your year'),
+              SectionHeader('Your year', action: 'Play it', onAction: () => showYearStory(context)),
               Group(children: [
                 if (yr.topDrink != null) _reviewRow(bd, 'Most poured', yr.topDrink!),
                 if (yr.topMood != null) _reviewRow(bd, 'Most felt', yr.topMood!, italic: true),

@@ -3,6 +3,8 @@
 // do it doesn't see — and the database refuses it anyway.
 import 'package:flutter/material.dart';
 
+import 'package:brewdiary_ui/shortcuts.dart';
+
 import '../data/live.dart';
 import '../data/models.dart';
 import '../data/session.dart';
@@ -40,6 +42,18 @@ String tabLabel(BarTab t, Venue v) => switch (t) {
       BarTab.more => 'More',
     };
 
+/// Long-press the app icon: only what this role can open at this venue.
+List<AppShortcut> shortcutsForVenue(Venue v) {
+  bool can(Cap c) => roleCan(v.myRole, c);
+  final tabs = tabsFor(v);
+  return [
+    if (!v.kind.isCounter && can(Cap.barStation)) (type: 'bar', title: 'Bar screen', androidIcon: 'ic_shortcut_bar'),
+    if (!v.kind.isCounter && can(Cap.kitchenStation)) (type: 'kitchen', title: 'Kitchen screen', androidIcon: 'ic_shortcut_kitchen'),
+    if (tabs.contains(BarTab.service)) (type: 'service', title: tabLabel(BarTab.service, v), androidIcon: 'ic_shortcut_floor'),
+    if (tabs.contains(BarTab.guests)) (type: 'guests', title: 'Guests', androidIcon: 'ic_shortcut_guests'),
+  ];
+}
+
 class Shell extends StatefulWidget {
   const Shell({super.key});
   @override
@@ -54,9 +68,32 @@ class _ShellState extends State<Shell> {
   final Set<String> _visited = {};
 
   @override
+  void initState() {
+    super.initState();
+    AppShortcuts.listen(_shortcut);
+  }
+
+  @override
   void dispose() {
     Live.instance.follow(null); // left the venue: stop listening
+    AppShortcuts.show(const []); // no venue open: nothing to jump to
     super.dispose();
+  }
+
+  void _shortcut(String type) {
+    final v = Session.instance.venue;
+    if (v == null || !mounted) return;
+    final tabs = tabsFor(v);
+    switch (type) {
+      case 'bar' when roleCan(v.myRole, Cap.barStation):
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => StationScreen(venue: v, station: 'bar')));
+      case 'kitchen' when roleCan(v.myRole, Cap.kitchenStation):
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => StationScreen(venue: v, station: 'kitchen')));
+      case 'service' when tabs.contains(BarTab.service):
+        setState(() => _tab = BarTab.service);
+      case 'guests' when tabs.contains(BarTab.guests):
+        setState(() => _tab = BarTab.guests);
+    }
   }
 
   Widget _page(BarTab t, Venue v) => switch (t) {
@@ -85,6 +122,7 @@ class _ShellState extends State<Shell> {
         _visited.add('${v.id}/${current.name}');
         // While this venue is open here, its screens hear changes as they happen (060).
         Live.instance.follow(v.id);
+        WidgetsBinding.instance.addPostFrameCallback((_) => AppShortcuts.show(shortcutsForVenue(v)));
         return Scaffold(
           resizeToAvoidBottomInset: true,
           body: Ambient(

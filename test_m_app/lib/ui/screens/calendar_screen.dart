@@ -29,6 +29,7 @@ import 'guide_screen.dart';
 import 'morning_after.dart';
 import 'taste_card.dart';
 import 'tonight_sheet.dart';
+import 'year_story.dart';
 
 class CalendarScreen extends StatefulWidget {
   final VoidCallback onOpenNinkasi;
@@ -152,6 +153,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       _PassportStrip(year: month ? _y : now.year, month0: month ? _m : null),
       const SizedBox(height: S.xxl),
       const _FirstSteps(),
+      const YearStoryCard(),
       const GoingOutCard(),
       if (morningAfterWorthOffering(now)) ...[
         Glass(

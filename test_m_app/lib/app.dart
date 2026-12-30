@@ -13,11 +13,13 @@ import 'package:flutter/services.dart';
 
 import 'package:brewdiary_core/date.dart';
 import 'package:brewdiary_core/menus.dart';
+import 'package:brewdiary_ui/shortcuts.dart';
 import 'data/auth.dart';
 import 'data/base.dart';
 import 'data/entries.dart';
 import 'data/reminder.dart';
 import 'data/settings.dart';
+import 'device/scan.dart';
 import 'ui/screens/bartender_screen.dart';
 import 'ui/screens/calendar_screen.dart';
 import 'ui/screens/discover_screen.dart';
@@ -147,8 +149,37 @@ class _ShellState extends State<Shell> {
     if (Shell.deepLinks) _listenForLinks();
     ReminderStore.instance.openToday.addListener(_openToday);
     ReminderStore.instance.openMorning.addListener(_openMorning);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _openMorning());
+    ReminderStore.instance.openGoingOut.addListener(_openGoingOut);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _openMorning();
+      _openGoingOut();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) => _openToday());
+    // Long-press the app icon (Android and iOS).
+    AppShortcuts.listen(_shortcut);
+    AppShortcuts.show(const [
+      (type: 'log', title: 'Log a drink', androidIcon: 'ic_shortcut_log'),
+      (type: 'scan', title: 'Scan a table', androidIcon: 'ic_shortcut_scan'),
+      (type: 'going_out', title: 'Your tables', androidIcon: 'ic_shortcut_tables'),
+      (type: 'ninkasi', title: 'Ask Ninkasi', androidIcon: 'ic_shortcut_ninkasi'),
+    ]);
+  }
+
+  /// A long-press shortcut on the app icon was tapped (or opened the app).
+  Future<void> _shortcut(String type) async {
+    await _whenSignInSettles();
+    if (!mounted) return;
+    switch (type) {
+      case 'log':
+        _select(Tab.calendar);
+        ReminderStore.instance.openToday.value = true;
+      case 'scan':
+        unawaited(scanToOpen(context));
+      case 'going_out':
+        unawaited(navigatorKey.currentState?.push(MaterialPageRoute(builder: (_) => const GoingOutScreen())));
+      case 'ninkasi':
+        _select(Tab.ninkasi);
+    }
   }
 
   @override
@@ -156,6 +187,7 @@ class _ShellState extends State<Shell> {
     if (_live == this) _live = null;
     ReminderStore.instance.openToday.removeListener(_openToday);
     ReminderStore.instance.openMorning.removeListener(_openMorning);
+    ReminderStore.instance.openGoingOut.removeListener(_openGoingOut);
     _links?.cancel();
     for (final c in _scrollers.values) {
       c.dispose();
@@ -190,6 +222,14 @@ class _ShellState extends State<Shell> {
     if (!pending.value || navigatorKey.currentState == null || !mounted) return;
     pending.value = false;
     navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const MorningAfterScreen()));
+  }
+
+  /// A going-out reminder was tapped: your tables, the queue and your credit.
+  void _openGoingOut() {
+    final pending = ReminderStore.instance.openGoingOut;
+    if (!pending.value || navigatorKey.currentState == null || !mounted) return;
+    pending.value = false;
+    navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const GoingOutScreen()));
   }
 
   void _route(Uri uri) {

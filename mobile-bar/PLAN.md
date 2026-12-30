@@ -325,7 +325,7 @@ That is the lawful version of the question (M12.6).
 ### M0 — Foundations
 
 - [x] **M0.1** Scaffold the Flutter app in `mobile-bar/` (Android + iOS) with the same toolchain and lints as `test_m_app`.
-- [x] **M0.2** App id, name and icons (D17). Android 12+ / iOS 17+ like the user app; phones portrait, tablets rotate.
+- [x] **M0.2** App id, name and icons (D17). Android 12+ / iOS 17+ like the user app; phones portrait, tablets rotate. *(30 Dec: its own icon — adaptive with a themed layer on Android, every iOS size, made by `tool/gen-icons.mjs` — a dark launch screen on both, and long-press shortcuts by role.)*
 - [x] **M0.3** Config like `test_m_app/lib/config.dart`: `--dart-define-from-file=env.json`, anon key only, `SITE_URL` for server routes, `env.example.json`, `env.json` git-ignored.
 - [x] **M0.4** No demo mode: without env the app opens a "not connected yet" page. The seeded venue lives only in the tests (`test/support/fake_backend.dart`) for screenshots and golden tests. (No offline-only production mode: a venue app without the database isn't useful.)
 - [x] **M0.5** Shared core (D1): `packages/brewdiary_core` — dates, money (`₹1,23,456`; currency from the venue), the jurisdiction mirror, drink canonicalisation, menus — used by both apps, with the parity tests.
@@ -406,7 +406,7 @@ That is the lawful version of the question (M12.6).
 - [ ] **M5.5** Expo view for restaurants: every station, assemble and run.
 - [ ] **M5.6** "Ready" pings the server (push and in-app).
 - [ ] **M5.7** Printer fallback: bar and kitchen ticket printers where there's no screen.
-- [ ] **M5.8** Sound and haptics on a new ticket; brightness settings for a dark bar.
+- [~] **M5.8** Sound and haptics on a new ticket; brightness settings for a dark bar. *(30 Dec: a buzz and a chime on a new ticket, the chime switchable per station on each tablet. Left: brightness.)*
 - [~] **M5.9** Bartender tools: spec cards (recipe, glass, garnish, method), batch recipes, prep lists (syrups, garnish). *(058: spec cards on each menu item, shown from the station; batch recipes and prep lists next.)*
 
 ### M6 — Bill, pay, close, cash-up

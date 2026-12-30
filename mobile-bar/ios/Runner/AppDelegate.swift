@@ -1,3 +1,4 @@
+import AudioToolbox
 import Flutter
 import UIKit
 
@@ -18,6 +19,10 @@ import UIKit
       FlutterMethodChannel(name: "brewdiary/awake", binaryMessenger: registrar.messenger()).setMethodCallHandler { call, result in
         if call.method == "set" {
           UIApplication.shared.isIdleTimerDisabled = (call.arguments as? Bool) ?? false
+          result(nil)
+        } else if call.method == "chime" {
+          // A new ticket: the system "new message" sound (quiet with the silent switch on).
+          AudioServicesPlaySystemSound(1007)
           result(nil)
         } else {
           result(FlutterMethodNotImplemented)

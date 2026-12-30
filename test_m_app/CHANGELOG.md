@@ -3,6 +3,20 @@
 What changed in `test_m_app/`, newest first, and the goal behind each change. The plan for what comes
 next is [`IMPROVEMENTS.md`](IMPROVEMENTS.md).
 
+## 30 December 2026 — your year, reminders that matter, shortcuts
+
+- **Your year, as a story** (`lib/ui/screens/year_story.dart`, rules in `brewdiary_core/year_story.dart`):
+  full-screen pages — nights logged, the drink of the year, places, mood words, the year's mosaic sweeping
+  in, month by month, the longest run — ending on a card to share. Tap right for next, left for back,
+  hold to pause; it stays still with reduce motion on. In December (and the first half of January) the
+  calendar offers it once you've logged 3 nights; any time from You → *Your year* → *Play it*.
+- **Reminders for going out** (Settings → Reminders → *Going out*, on by default): 90 minutes before a
+  confirmed table ("Running late? Tap to tell them"), and when credit is about to run out — two days
+  before, or six hours before if it's sooner. Tapping one opens *Going out*. Booking a table asks for
+  notifications once.
+- **Long-press the app icon**: Log a drink · Scan a table · Your tables · Ask Ninkasi. The shortcut
+  waits for sign-in to settle, then opens the right place.
+
 ## 29 December 2026 (evening) — offers, credit, running late
 
 - **Offers** on a place's page and next to its name in Discover: "20% off · up to ₹500 · Mon–Thu, 6 pm –

@@ -3,6 +3,7 @@
 // handed to the sheets; the real calls are walked in test/live.
 import 'package:brewdiary/app.dart';
 import 'package:brewdiary/data/going_out.dart';
+import 'package:brewdiary/data/reminder.dart';
 import 'package:brewdiary/ui/screens/going_out_screen.dart';
 import 'package:brewdiary/ui/widgets/common.dart';
 import 'package:brewdiary_core/date.dart';
@@ -76,6 +77,48 @@ void main() {
       final no = MyBooking.fromRow({'id': 'b2', 'venue': 'X', 'slug': 'x', 'starts_at': '2026-03-14T14:00:00Z', 'party': 2, 'status': 'declined', 'decline_reason': 'Private event'});
       expect(no.upcoming(_fridayMorning), isFalse);
       expect(no.statusWords, 'they couldn\'t do it — Private event');
+    });
+  });
+
+  group('reminders on the phone', () {
+    final now = DateTime.utc(2026, 3, 13, 8); // 1:30 pm in Mumbai
+    MyBooking table(String status, Duration inTime) =>
+        MyBooking(id: 'b', venue: 'Terrace 9', slug: 'terrace-9', country: 'IN', startsAt: now.add(inTime), party: 4, status: status);
+    MyCredit credit(Duration left, {double remaining = 30, String state = 'live'}) =>
+        MyCredit(id: 'c', venue: 'Soka', slug: 'soka', amount: 130, remaining: remaining, createdAt: now, expiresAt: now.add(left), state: state);
+
+    test('90 minutes before a confirmed table, with running late a tap away', () {
+      final plan = ReminderStore.goingOutPlan(bookings: [table('booked', const Duration(hours: 6, minutes: 30))], credits: const [], now: now);
+      expect(plan, hasLength(1));
+      expect(plan.single.at, now.add(const Duration(hours: 5)));
+      expect(plan.single.title, 'Your table at Terrace 9');
+      expect(plan.single.body, 'Today, 8 pm · 4 people. Running late? Tap to tell them.');
+    });
+
+    test('not for a table still waiting for a yes, or one less than 90 minutes away', () {
+      expect(ReminderStore.goingOutPlan(bookings: [table('requested', const Duration(hours: 6))], credits: const [], now: now), isEmpty);
+      expect(ReminderStore.goingOutPlan(bookings: [table('booked', const Duration(hours: 1))], credits: const [], now: now), isEmpty);
+      expect(ReminderStore.goingOutPlan(bookings: [table('cancelled', const Duration(hours: 6))], credits: const [], now: now), isEmpty);
+    });
+
+    test('two days before credit runs out — or six hours, when it\'s sooner than that', () {
+      final week = ReminderStore.goingOutPlan(bookings: const [], credits: [credit(const Duration(days: 5))], now: now);
+      expect(week.single.at, now.add(const Duration(days: 3)));
+      expect(week.single.title, '₹30 credit at Soka runs out in 2 days');
+      expect(week.single.body, contains('guest card'));
+      final soon = ReminderStore.goingOutPlan(bookings: const [], credits: [credit(const Duration(hours: 10))], now: now);
+      expect(soon.single.at, now.add(const Duration(hours: 4)));
+      expect(ReminderStore.goingOutPlan(bookings: const [], credits: [credit(const Duration(hours: 3))], now: now), isEmpty, reason: 'too late to be useful');
+      expect(ReminderStore.goingOutPlan(bookings: const [], credits: [credit(const Duration(days: 5), state: 'used', remaining: 0)], now: now), isEmpty);
+    });
+
+    test('stable ids, so re-arming replaces rather than piles up', () {
+      final plan = ReminderStore.goingOutPlan(
+        bookings: [table('booked', const Duration(hours: 6)), table('booked', const Duration(days: 2))],
+        credits: [credit(const Duration(days: 5)), credit(const Duration(days: 9))],
+        now: now,
+      );
+      expect(plan.map((p) => p.id).toList(), [7500, 7501, 7600, 7601]);
     });
   });
 

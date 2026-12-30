@@ -20,6 +20,7 @@ import 'package:brewdiary_core/offers.dart';
 import '../../data/auth.dart';
 import '../../data/base.dart';
 import '../../data/going_out.dart';
+import '../../data/reminder.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/page.dart';
@@ -232,6 +233,8 @@ class _MineHere extends StatelessWidget {
 Future<void> showBookingSheet(BuildContext context, VenuePage page) async {
   final done = await showBdSheet<String>(context, title: 'A table at ${page.name}', builder: (_) => BookingSheet(page: page));
   if (done == null || !context.mounted) return;
+  // So the reminder before your table reaches a phone in a pocket (asked once).
+  unawaited(ReminderStore.instance.askForReady());
   toast(
     context,
     done == 'booked' ? 'Booked. It\'s on your calendar.' : 'Asked — ${page.name} will confirm. You\'ll see it on your calendar.',
@@ -786,6 +789,7 @@ class _GoingOutCardState extends State<GoingOutCard> {
   Future<GoingOutGlance> _load() async {
     final g = await GoingOutGlance.load();
     _watch(g);
+    unawaited(ReminderStore.instance.armGoingOut(g.bookings, g.credits));
     return g;
   }
 
@@ -859,7 +863,9 @@ typedef GoingOutData = ({List<MyBooking> bookings, List<MyQueue> queue, List<MyF
 
 Future<GoingOutData> _loadAll() async {
   final r = await Future.wait([GoingOutApi.bookings(), GoingOutApi.queue(), GoingOutApi.feedback(), WalletApi.mine()]);
-  return (bookings: r[0] as List<MyBooking>, queue: r[1] as List<MyQueue>, words: r[2] as List<MyFeedback>, credit: r[3] as List<MyCredit>);
+  final d = (bookings: r[0] as List<MyBooking>, queue: r[1] as List<MyQueue>, words: r[2] as List<MyFeedback>, credit: r[3] as List<MyCredit>);
+  unawaited(ReminderStore.instance.armGoingOut(d.bookings, d.credit));
+  return d;
 }
 
 class GoingOutScreen extends StatelessWidget {

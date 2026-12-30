@@ -407,7 +407,11 @@ class GoingOutGlance {
 
   /// Credit that runs out within a week — spend it before it goes.
   final MyCredit? credit;
-  const GoingOutGlance({this.next, this.queue, this.ask, this.credit});
+
+  /// Everything read, for the phone's reminders.
+  final List<MyBooking> bookings;
+  final List<MyCredit> credits;
+  const GoingOutGlance({this.next, this.queue, this.ask, this.credit, this.bookings = const [], this.credits = const []});
   bool get isEmpty => next == null && queue == null && ask == null && credit == null;
 
   static Future<GoingOutGlance> load({DateTime? now}) async {
@@ -423,6 +427,8 @@ class GoingOutGlance {
       queue: queues.where((q) => q.ready).firstOrNull ?? queues.firstOrNull,
       ask: asks.firstOrNull,
       credit: soon.firstOrNull,
+      bookings: r[0] as List<MyBooking>,
+      credits: r[3] as List<MyCredit>,
     );
   }
 }

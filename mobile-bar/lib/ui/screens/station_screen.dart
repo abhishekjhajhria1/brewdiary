@@ -23,6 +23,7 @@ import '../../data/models.dart';
 import '../../data/prefs.dart';
 import '../../data/session.dart';
 import '../../device/awake.dart';
+import '../../device/chime.dart';
 import '../../device/printer.dart';
 import '../../logic/kot.dart';
 import '../../logic/roles.dart';
@@ -73,7 +74,10 @@ class _StationScreenState extends State<StationScreen> {
     final ids = {for (final t in all) t.tabId};
     if (_known != null) {
       final fresh = ids.difference(_known!);
-      if (fresh.isNotEmpty) Haptics.warning();
+      if (fresh.isNotEmpty) {
+        Haptics.warning();
+        if (ticketChime(widget.venue.id, widget.station)) chime();
+      }
       _fresh = fresh;
     }
     _known = ids;
@@ -310,6 +314,20 @@ class _StationBar extends StatelessWidget {
             ),
           ],
           BdChip(printer == null ? 'Ticket printer' : 'Printing at $printer', icon: Ph.printer, active: printer != null && autoPrint(v.id, station), onTap: onPrinter),
+          StatefulBuilder(
+            builder: (context, set) {
+              final on = ticketChime(v.id, station);
+              return BdChip(
+                on ? 'Sound on' : 'Sound off',
+                icon: on ? Ph.bellRinging : Ph.bellSlash,
+                active: on,
+                onTap: () async {
+                  await setTicketChime(v.id, station, !on);
+                  set(() {});
+                },
+              );
+            },
+          ),
         ]);
       },
     );

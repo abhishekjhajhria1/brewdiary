@@ -15,6 +15,9 @@ import 'game.dart' show foil, foilHi, foilGradient;
 
 const _paper = Color(0xFFFAF6EE);
 
+/// Share whatever a RepaintBoundary holds, as a PNG, through the phone's share sheet.
+Future<void> shareRepaintBoundary(GlobalKey key, String filename, String text) => _shareBoundary(key, filename, text);
+
 Future<void> _shareBoundary(GlobalKey key, String filename, String text) async {
   final boundary = key.currentContext?.findRenderObject() as RenderRepaintBoundary?;
   if (boundary == null) return;

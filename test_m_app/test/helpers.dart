@@ -13,6 +13,7 @@ import 'package:brewdiary/data/wishlist.dart';
 import 'package:brewdiary/ui/screens/discover_screen.dart';
 import 'package:brewdiary/ui/widgets/mosaic.dart';
 import 'package:flutter/services.dart';
+import 'package:brewdiary_ui/shortcuts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -25,6 +26,7 @@ final testNow = DateTime(2026, 9, 28, 20, 30);
 /// clock out of tests.
 void configureForTests() {
   appClock = () => testNow;
+  AppShortcuts.enabled = false;
   Shell.deepLinks = false;
   DiscoverScreen.sensors = false;
   AchievementTile.fixedDesign = 1;

@@ -10,12 +10,30 @@ The goals every change is held to:
    the same rules so it never shows a power the real app wouldn't have.
 2. **The database decides.** Who may do what is enforced in Supabase (row-level security and server
    functions), so no app, old or new, can get around it.
-3. **Nothing rewards drinking more**, and no staff member is ranked against another.
+3. **The server works out every reward**, and no staff member is ranked against another.
 4. **A guest's diary never reaches a venue.**
 5. **Proven before it ships:** `npm run db:local` (audit, a full play-through, and a check that every
    app call fits the schema) and the app's own tests.
 
 ---
+
+## 30 December 2026 — heard from across the room, its own icon, shortcuts
+
+**Goal:** a tablet on the pass is noticed before it's looked at, and the app looks like itself from the
+home screen on.
+
+- **A chime for a new ticket** on the bar and kitchen screens, as well as the buzz: the phone's own
+  notification sound on Android, the "new message" sound on iPhone (both quiet in silent mode). On by
+  default; the station's *Sound on* chip switches it off for that station on that tablet
+  (`lib/device/chime.dart`, over the same small native channel as keeping the screen on).
+- **Its own icon** — three rows of tiles on night, the middle row amber (`tool/gen-icons.mjs` makes
+  every size): an adaptive icon on Android with a themed (monochrome) layer, and every iPhone/iPad size.
+- **A dark launch** instead of a white flash: Android's launch theme and the iOS launch screen are the
+  app's night colour.
+- **Long-press the app icon**: Bar screen · Kitchen screen · the service tab · Guests — only what your
+  role at that venue can open (`shortcutsForVenue` in `shell.dart`); they go when you leave the venue.
+- Two booking tests used the calendar day for "tonight"; before 6am the app counts last night, so
+  they now use `nightStart()` like the app does.
 
 ## 29 December 2026 (evening) — offers, cashback with a date to spend it by, running late
 

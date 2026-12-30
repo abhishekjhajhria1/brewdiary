@@ -3,6 +3,7 @@
 // goodwill credit, and a guest who's running late.
 import 'package:brewdiary_bar/data/backend.dart';
 import 'package:brewdiary_bar/data/models.dart';
+import 'package:brewdiary_bar/logic/service.dart';
 import 'package:brewdiary_bar/ui/screens/tab_screen.dart';
 import 'package:brewdiary_bar/ui/widgets/common.dart';
 import 'package:flutter/material.dart';
@@ -109,8 +110,8 @@ void main() {
 
   testWidgets('a guest running late: the host sees it on the booking', (t) async {
     final backend = await bootApp(t, size: const Size(390, 1600));
-    final now = DateTime.now();
-    final b = backend.guestBooks('demo-bar', name: 'Asha', party: 2, at: DateTime(now.year, now.month, now.day, 21));
+    final night = nightStart(DateTime.now()); // before 6am it's still last night's service
+    final b = backend.guestBooks('demo-bar', name: 'Asha', party: 2, at: DateTime(night.year, night.month, night.day, 21));
     await Backend.i.answerBooking(b.id, true);
     backend.guestRunsLate(b.id, 15);
     await tapText(t, 'The Amber Room');

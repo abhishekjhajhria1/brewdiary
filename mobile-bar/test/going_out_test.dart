@@ -1,6 +1,7 @@
 // Going out (061) on the venue side: the page guests find, a booking asked for in the
 // guest app, the queue from guests' phones, and what guests told the place after.
 import 'package:brewdiary_bar/data/backend.dart';
+import 'package:brewdiary_bar/logic/service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -9,9 +10,10 @@ import 'helpers.dart';
 void main() {
   setUpAll(loadFonts);
 
+  // "Tonight" as the app counts it: before 6am it's still last night's service.
   DateTime tonightAt(int hour) {
-    final now = DateTime.now();
-    return DateTime(now.year, now.month, now.day, hour);
+    final night = nightStart(DateTime.now());
+    return DateTime(night.year, night.month, night.day, hour);
   }
 
   testWidgets('a booking asked for in the guest app: confirm one, decline another with a reason', (t) async {
